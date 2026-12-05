@@ -15,6 +15,9 @@
     <Product>AirPods Control</Product>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WFO0003은 DPI 설정을 WinForms 시작 코드로 옮기라는 권고인데, 이 앱은 WPF로 시작해서
+         그 시작 코드가 실행되지 않는다. 매니페스트가 DPI를 정하는 올바른 자리이므로 경고만 끈다. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
 
   <!-- WPF와 WinForms를 함께 쓰면 Application, Button 같은 이름이 겹치므로 WinForms 쪽 자동 using을 끈다. -->
