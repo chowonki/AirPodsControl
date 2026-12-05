@@ -1,0 +1,294 @@
+#pragma once
+// 윈도우 API를 쓰지 않는 순수 로직: 광고 해석, 모델 표, AAP 패킷, 착용 판단.
+// 표준 C++만 쓰므로 어느 OS에서나 테스트할 수 있다(tests/core_tests.cpp).
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace apc
+{
+    // ── AirPods가 BLE 광고로 알려 주는 현재 상태 ──
+    struct PodsState
+    {
+        uint16_t modelId{};
+        std::optional<int> left, right, pcase;
+        bool leftCharging{}, rightCharging{}, caseCharging{};
+        bool leftInEar{}, rightInEar{};
+        bool lidOpen{};
+
+        int WornCount() const { return (leftInEar ? 1 : 0) + (rightInEar ? 1 : 0); }
+
+        // 둘 중 낮은 쪽 배터리(트레이 아이콘에 쓰는 값)
+        std::optional<int> LowestPod() const
+        {
+            if (left && right) return std::min(*left, *right);
+            return left ? left : right;
+        }
+    };
+
+    inline constexpr uint16_t AppleCompanyId = 0x004C;
+
+    // Apple "Proximity Pairing" 광고(제조사 0x004C, 종류 0x07) 해석.
+    //   [0] 0x07   [1] 남은 길이(0x19)   [2] 접두   [3..4] 모델 ID   [5] 상태
+    //   [6] 양쪽 배터리(4비트씩)   [7] 충전 플래그(상위) + 케이스 배터리(하위)   [8] 뚜껑   [9] 색
+    // 상태의 0x20 비트가 꺼져 있으면 오른쪽 유닛이 보낸 것이라 좌우 값이 뒤바뀌어 있다.
+    inline std::optional<PodsState> ParseProximity(const uint8_t* data, size_t length)
+    {
+        // 0x19 길이가 아닌 것은 페어링 모드 등 다른 배치라 읽지 않는다.
+        if (!data || length < 10 || data[0] != 0x07 || data[1] != 0x19)
+            return std::nullopt;
+
+        // 배터리는 0~10 단계(10% 단위)로 오고, 0xF는 "값 없음"이다.
+        auto percent = [](int nibble) -> std::optional<int>
+        {
+            if (nibble <= 10) return nibble * 10;
+            return std::nullopt;
+        };
+
+        const uint8_t status = data[5];
+        const int low = data[6] & 0x0F;
+        const int high = data[6] >> 4;
+        const int charge = data[7] >> 4;
+        const bool leftPrimary = (status & 0x20) != 0;
+
+        PodsState s;
+        s.modelId = static_cast<uint16_t>((data[3] << 8) | data[4]);
+        s.left = percent(leftPrimary ? low : high);
+        s.right = percent(leftPrimary ? high : low);
+        s.pcase = percent(data[7] & 0x0F);
+        s.leftCharging = (charge & (leftPrimary ? 0x1 : 0x2)) != 0;
+        s.rightCharging = (charge & (leftPrimary ? 0x2 : 0x1)) != 0;
+        s.caseCharging = (charge & 0x4) != 0;
+        s.leftInEar = (status & (leftPrimary ? 0x02 : 0x08)) != 0;
+        s.rightInEar = (status & (leftPrimary ? 0x08 : 0x02)) != 0;
+        s.lidOpen = (data[8] & 0x08) == 0;
+        return s;
+    }
+
+    // ── 모델 표 ──
+    enum class NoiseSupport { None, Basic, Adaptive };
+
+    struct DeviceModel
+    {
+        std::wstring name;
+        bool headphones{};
+        NoiseSupport noise{ NoiseSupport::None };
+    };
+
+    inline DeviceModel ResolveModel(uint16_t modelId)
+    {
+        using enum NoiseSupport;
+        switch (modelId)
+        {
+        case 0x0220: return { L"AirPods", false, None };
+        case 0x0F20: return { L"AirPods 2세대", false, None };
+        case 0x1320: return { L"AirPods 3세대", false, None };
+        case 0x1920: return { L"AirPods 4", false, None };
+        case 0x1B20: return { L"AirPods 4 (ANC)", false, Adaptive };
+        case 0x0E20: return { L"AirPods Pro", false, Basic };
+        case 0x1420: return { L"AirPods Pro 2", false, Adaptive };
+        case 0x2420: return { L"AirPods Pro 2 (USB-C)", false, Adaptive };
+        case 0x2720: return { L"AirPods Pro 3", false, Adaptive };
+        case 0x0A20: return { L"AirPods Max", true, Basic };
+        case 0x1F20: return { L"AirPods Max (USB-C)", true, Basic };
+
+        case 0x0320: return { L"Powerbeats3", false, None };
+        case 0x0520: return { L"BeatsX", false, None };
+        case 0x0D20: return { L"Powerbeats", false, None };
+        case 0x1020: return { L"Beats Flex", false, None };
+        case 0x0B20: return { L"Powerbeats Pro", false, None };
+        case 0x1D20: return { L"Powerbeats Pro 2", false, Basic };
+        case 0x1120: return { L"Beats Studio Buds", false, Basic };
+        case 0x1220: return { L"Beats Fit Pro", false, Basic };
+        case 0x1620: return { L"Beats Studio Buds +", false, Basic };
+        case 0x2620: return { L"Beats Solo Buds", false, None };
+        case 0x0620: return { L"Beats Solo3", true, None };
+        case 0x0920: return { L"Beats Studio3", true, Basic };
+        case 0x0C20: return { L"Beats Solo Pro", true, Basic };
+        case 0x1720: return { L"Beats Studio Pro", true, Basic };
+        case 0x2520: return { L"Beats Solo 4", true, None };
+        }
+
+        // 모르는 모델(새 제품)은 기능을 막지 않도록 모든 노이즈 모드를 허용한다.
+        static const wchar_t digits[] = L"0123456789ABCDEF";
+        std::wstring name = L"Apple 이어폰 (0x";
+        for (int shift = 12; shift >= 0; shift -= 4)
+            name += digits[(modelId >> shift) & 0xF];
+        name += L")";
+        return { name, false, Adaptive };
+    }
+
+    // ── AAP 제어 채널(L2CAP PSM 0x1001) 패킷 ──
+    // 모든 명령은 04 00 04 00 [명령] 00 [하위] ... 꼴이다.
+    enum class NoiseMode : uint8_t
+    {
+        Unknown = 0,
+        Off = 1,
+        NoiseCancellation = 2,
+        Transparency = 3,
+        Adaptive = 4,
+    };
+
+    // 제어 채널로 받은 정확한(1% 단위) 배터리
+    struct AapBattery
+    {
+        std::optional<int> left, right, pcase;
+        bool leftCharging{}, rightCharging{}, caseCharging{};
+    };
+
+    namespace aap
+    {
+        using Bytes = std::vector<uint8_t>;
+
+        inline Bytes Handshake()
+        {
+            return { 0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+        }
+
+        // 적응형 등 확장 기능을 켠다.
+        inline Bytes EnableFeatures()
+        {
+            return { 0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+        }
+
+        // 배터리·착용·설정 변경 알림을 요청한다.
+        inline Bytes RequestNotifications()
+        {
+            return { 0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF };
+        }
+
+        inline constexpr uint8_t CmdBattery = 0x04;
+        inline constexpr uint8_t CmdSetting = 0x09;
+        inline constexpr uint8_t SubNoiseMode = 0x0D;
+
+        inline Bytes SetNoiseMode(NoiseMode mode)
+        {
+            return { 0x04, 0x00, 0x04, 0x00, CmdSetting, 0x00, SubNoiseMode, static_cast<uint8_t>(mode), 0x00, 0x00, 0x00 };
+        }
+
+        inline bool IsFrame(const uint8_t* p, size_t n, uint8_t cmd)
+        {
+            return p && n >= 7 && p[0] == 0x04 && p[2] == 0x04 && p[4] == cmd;
+        }
+
+        // 노이즈 모드 알림이 아니면 Unknown.
+        inline NoiseMode ParseNoiseMode(const uint8_t* p, size_t n)
+        {
+            if (!IsFrame(p, n, CmdSetting) || n < 8 || p[6] != SubNoiseMode)
+                return NoiseMode::Unknown;
+            return p[7] >= 1 && p[7] <= 4 ? static_cast<NoiseMode>(p[7]) : NoiseMode::Unknown;
+        }
+
+        // 배터리 알림: [6] 개수, 이어서 5바이트 묶음(종류, -, 잔량, 상태, -).
+        // 묶음 순서는 매번 바뀔 수 있어 종류 바이트로 구분한다.
+        inline std::optional<AapBattery> ParseBattery(const uint8_t* p, size_t n)
+        {
+            if (!IsFrame(p, n, CmdBattery))
+                return std::nullopt;
+
+            AapBattery b;
+            bool any = false;
+            const int count = p[6];
+            for (int i = 0; i < count; i++)
+            {
+                const size_t o = 7 + static_cast<size_t>(i) * 5;
+                if (o + 4 >= n)
+                    break;
+
+                const uint8_t type = p[o];
+                const int level = p[o + 2];
+                const uint8_t status = p[o + 3];
+                // 100 초과 값이나 상태 3·4(값 없음/연결 끊김)는 잔량이 아니다.
+                std::optional<int> value;
+                if (level <= 100 && (status == 0x01 || status == 0x02))
+                    value = level;
+                const bool charging = status == 0x01;
+
+                switch (type)
+                {
+                case 0x01: // 헤드폰처럼 배터리가 하나인 제품
+                case 0x04: b.left = value; b.leftCharging = charging; any = true; break;
+                case 0x02: b.right = value; b.rightCharging = charging; any = true; break;
+                case 0x08: b.pcase = value; b.caseCharging = charging; any = true; break;
+                }
+            }
+            if (!any)
+                return std::nullopt;
+            return b;
+        }
+    }
+
+    // ── 착용 판단 ──
+    enum class EarAction { None, Pause, Resume };
+
+    // 착용 개수 변화로 일시정지/다시 재생을 판단한다.
+    // 광고는 좌·우 유닛이 번갈아 보내 값이 순간적으로 튈 수 있어, 같은 값이 두 번 연속 와야 받아들인다.
+    class EarLogic
+    {
+    public:
+        void Reset()
+        {
+            stable.reset();
+            candidate.reset();
+            candidateHits = 0;
+            pausedByUs = false;
+        }
+
+        EarAction Update(int wornCount)
+        {
+            if (!stable)
+            {
+                stable = wornCount;
+                return EarAction::None;
+            }
+            if (wornCount == *stable)
+            {
+                candidate.reset();
+                return EarAction::None;
+            }
+
+            if (candidate && *candidate == wornCount)
+            {
+                candidateHits++;
+            }
+            else
+            {
+                candidate = wornCount;
+                candidateHits = 1;
+            }
+            if (candidateHits < 2)
+                return EarAction::None;
+
+            const int previous = *stable;
+            stable = wornCount;
+            candidate.reset();
+
+            if (wornCount < previous)
+            {
+                if (!pausedByUs)
+                {
+                    pausedByUs = true;
+                    countBeforePause = previous;
+                }
+                return EarAction::Pause;
+            }
+
+            // 뺐던 만큼 다시 꼈을 때만, 그리고 우리가 멈춘 경우에만 다시 재생한다.
+            if (pausedByUs && wornCount >= countBeforePause)
+            {
+                pausedByUs = false;
+                return EarAction::Resume;
+            }
+            return EarAction::None;
+        }
+
+    private:
+        std::optional<int> stable, candidate;
+        int candidateHits{};
+        bool pausedByUs{};
+        int countBeforePause{};
+    };
+}

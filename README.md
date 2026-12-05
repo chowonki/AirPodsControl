@@ -22,9 +22,30 @@ AirPods의 제어 채널은 블루투스 L2CAP(PSM 0x1001)인데, 윈도우는 �
 드라이버가 없으면 노이즈 제어 버튼만 꺼지고 나머지 기능은 그대로 동작합니다.
 같은 채널을 쓰는 다른 앱(MagicPods 등)이 켜져 있으면 한쪽만 값을 받으므로 함께 쓰지 마세요.
 
-## 빌드
+## C++ / WinUI 3 판 (`cpp/`)
 
-.NET 10 SDK가 필요합니다.
+같은 기능을 C++/WinRT와 WinUI 3(Windows App SDK, XAML 파일 없이 코드로 화면 구성)로 다시 만든 것입니다.
+Visual Studio의 "C++ 데스크톱 개발" 구성 요소가 필요합니다.
+
+```powershell
+cd cpp
+./build.ps1
+```
+
+결과는 `cpp\build\Release\AirPodsControl.exe` 이고, 런타임이 함께 들어 있는 `build\Release` 폴더 전체가 배포 단위입니다.
+
+```
+cpp/src/Core.h          광고 해석, 모델 표, AAP 패킷, 착용 판단 (표준 C++만 사용)
+cpp/src/Services.*      BLE 스캔, 드라이버 통신, 미디어 제어, 설정
+cpp/src/Tray.*          트레이 아이콘, 메뉴, 전역 단축키
+cpp/src/PopupWindow.*   WinUI 3 상세 창
+cpp/src/main.cpp        앱 진입점과 본체
+cpp/tests/core_tests.cpp  Core.h 단위 테스트
+```
+
+## C# / WPF 판 빌드 (`src/`)
+
+.NET 10 SDK가 필요합니다(SDK 11로도 빌드됩니다).
 
 ```powershell
 dotnet test tests/AirPodsControl.Tests

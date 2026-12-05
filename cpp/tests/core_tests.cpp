@@ -1,0 +1,173 @@
+// Core.h 단위 테스트. 표준 C++만 쓰므로 어느 OS에서나 돌릴 수 있다.
+//   clang++ -std=c++20 -I ../src core_tests.cpp -o core_tests && ./core_tests
+//   cl /std:c++20 /utf-8 /EHsc /I ..\src core_tests.cpp && core_tests.exe
+#include "Core.h"
+#include <cstdio>
+
+using namespace apc;
+
+static int failures = 0;
+static int checks = 0;
+
+#define CHECK(condition) \
+    do { \
+        checks++; \
+        if (!(condition)) { failures++; std::printf("실패 %s:%d  %s\n", __FILE__, __LINE__, #condition); } \
+    } while (0)
+
+// 07 19 01 | 모델 0E20 | 상태 | 배터리 | 충전+케이스 | 뚜껑 | 색 | 나머지
+static std::vector<uint8_t> Packet(uint8_t status, uint8_t batteries, uint8_t flags, uint8_t lid = 0x00)
+{
+    std::vector<uint8_t> d(27, 0);
+    d[0] = 0x07; d[1] = 0x19; d[2] = 0x01;
+    d[3] = 0x0E; d[4] = 0x20;
+    d[5] = status; d[6] = batteries; d[7] = flags; d[8] = lid;
+    return d;
+}
+
+static EarAction Feed(EarLogic& logic, int worn, int times = 2)
+{
+    auto last = EarAction::None;
+    for (int i = 0; i < times; i++)
+        last = logic.Update(worn);
+    return last;
+}
+
+static void ProximityTests()
+{
+    // 왼쪽이 보냄(0x20), 왼쪽 착용(0x02). 배터리 하위=왼쪽 8, 상위=오른쪽 6. 충전: 오른쪽(0x2), 케이스 5.
+    {
+        auto p = Packet(0x22, 0x68, 0x25);
+        auto s = ParseProximity(p.data(), p.size());
+        CHECK(s.has_value());
+        CHECK(s->modelId == 0x0E20);
+        CHECK(s->left == 80);
+        CHECK(s->right == 60);
+        CHECK(s->pcase == 50);
+        CHECK(s->leftInEar && !s->rightInEar);
+        CHECK(!s->leftCharging && s->rightCharging);
+        CHECK(s->lidOpen);
+        CHECK(s->WornCount() == 1);
+    }
+    // 같은 실제 상태를 오른쪽 유닛이 보낸 경우: 좌우 필드가 모두 뒤바뀌어 온다.
+    {
+        auto p = Packet(0x08, 0x86, 0x15);
+        auto s = ParseProximity(p.data(), p.size());
+        CHECK(s.has_value());
+        CHECK(s->left == 80);
+        CHECK(s->right == 60);
+        CHECK(s->leftInEar && !s->rightInEar);
+        CHECK(!s->leftCharging && s->rightCharging);
+    }
+    // 값 없음(0xF)
+    {
+        auto p = Packet(0x20, 0xFA, 0x0F, 0x08);
+        auto s = ParseProximity(p.data(), p.size());
+        CHECK(s.has_value());
+        CHECK(s->left == 100);
+        CHECK(!s->right.has_value());
+        CHECK(!s->pcase.has_value());
+        CHECK(!s->lidOpen);
+        CHECK(s->LowestPod() == 100);
+    }
+    // 다른 종류의 광고는 거른다.
+    {
+        std::vector<uint8_t> other{ 0x10, 0x05, 0x01, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+        std::vector<uint8_t> tooShort{ 0x07, 0x19, 0x01 };
+        CHECK(!ParseProximity(other.data(), other.size()));
+        CHECK(!ParseProximity(tooShort.data(), tooShort.size()));
+        CHECK(!ParseProximity(nullptr, 0));
+    }
+}
+
+static void ModelTests()
+{
+    CHECK(ResolveModel(0x2720).name == L"AirPods Pro 3");
+    CHECK(ResolveModel(0x2720).noise == NoiseSupport::Adaptive);
+    CHECK(ResolveModel(0x0A20).headphones);
+    CHECK(ResolveModel(0x0220).noise == NoiseSupport::None);
+    CHECK(ResolveModel(0xAB12).name == L"Apple 이어폰 (0xAB12)");
+    CHECK(ResolveModel(0xAB12).noise == NoiseSupport::Adaptive);
+}
+
+static void AapTests()
+{
+    CHECK((aap::SetNoiseMode(NoiseMode::Transparency)
+        == aap::Bytes{ 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x03, 0x00, 0x00, 0x00 }));
+
+    aap::Bytes anc{ 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x02, 0x00, 0x00, 0x00 };
+    aap::Bytes otherSetting{ 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x28, 0x01, 0x00, 0x00, 0x00 };
+    aap::Bytes outOfRange{ 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x09, 0x00, 0x00, 0x00 };
+    CHECK(aap::ParseNoiseMode(anc.data(), anc.size()) == NoiseMode::NoiseCancellation);
+    CHECK(aap::ParseNoiseMode(otherSetting.data(), otherSetting.size()) == NoiseMode::Unknown);
+    CHECK(aap::ParseNoiseMode(outOfRange.data(), outOfRange.size()) == NoiseMode::Unknown);
+
+    aap::Bytes battery{
+        0x04, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03,
+        0x02, 0x01, 99, 0x02, 0x01,   // 오른쪽 99%, 충전 안 함
+        0x04, 0x01, 96, 0x01, 0x01,   // 왼쪽 96%, 충전 중
+        0x08, 0x01, 0, 0x04, 0x01,    // 케이스 연결 끊김 → 값 없음
+    };
+    auto b = aap::ParseBattery(battery.data(), battery.size());
+    CHECK(b.has_value());
+    CHECK(b->left == 96);
+    CHECK(b->right == 99);
+    CHECK(!b->pcase.has_value());
+    CHECK(b->leftCharging && !b->rightCharging);
+
+    aap::Bytes sentinel{ 0x04, 0x00, 0x04, 0x00, 0x04, 0x00, 0x01, 0x04, 0x01, 0xFF, 0x02, 0x01 };
+    auto unknown = aap::ParseBattery(sentinel.data(), sentinel.size());
+    CHECK(unknown.has_value() && !unknown->left.has_value());
+
+    // 배터리 프레임이 아닌 것, 잘린 프레임
+    CHECK(!aap::ParseBattery(anc.data(), anc.size()));
+    aap::Bytes truncated{ 0x04, 0x00, 0x04, 0x00, 0x04, 0x00, 0x02, 0x04, 0x01 };
+    CHECK(!aap::ParseBattery(truncated.data(), truncated.size()));
+}
+
+static void EarTests()
+{
+    {   // 빼면 멈추고, 다시 끼면 이어서 재생
+        EarLogic logic;
+        Feed(logic, 2);
+        CHECK(Feed(logic, 1) == EarAction::Pause);
+        CHECK(Feed(logic, 2) == EarAction::Resume);
+    }
+    {   // 한 번 튄 값은 무시
+        EarLogic logic;
+        Feed(logic, 2);
+        CHECK(logic.Update(1) == EarAction::None);
+        CHECK(logic.Update(2) == EarAction::None);
+        CHECK(logic.Update(1) == EarAction::None);
+        CHECK(logic.Update(2) == EarAction::None);
+    }
+    {   // 모두 다시 낄 때까지는 재생하지 않음
+        EarLogic logic;
+        Feed(logic, 2);
+        CHECK(Feed(logic, 0) == EarAction::Pause);
+        CHECK(Feed(logic, 1) == EarAction::None);
+        CHECK(Feed(logic, 2) == EarAction::Resume);
+    }
+    {   // 처음 끼는 것은 "다시 재생"이 아님
+        EarLogic logic;
+        Feed(logic, 0);
+        CHECK(Feed(logic, 2) == EarAction::None);
+    }
+    {   // Reset 뒤에는 처음부터 다시 판단
+        EarLogic logic;
+        Feed(logic, 2);
+        Feed(logic, 1);
+        logic.Reset();
+        CHECK(Feed(logic, 2) == EarAction::None);
+    }
+}
+
+int main()
+{
+    ProximityTests();
+    ModelTests();
+    AapTests();
+    EarTests();
+    std::printf("%d개 검사, 실패 %d개\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}
