@@ -1,0 +1,49 @@
+# AirPods Control (Windows)
+
+윈도우 10/11용 AirPods 트레이 앱입니다.
+
+## 기능
+
+| 기능 | 방식 | 드라이버 |
+|---|---|---|
+| 왼쪽·오른쪽·케이스 배터리, 충전 여부 | BLE 광고 수신 | 필요 없음 |
+| 착용 감지 → 빼면 재생 멈춤, 다시 끼면 이어서 재생 | BLE 광고 + 윈도우 미디어 세션 | 필요 없음 |
+| 배터리 부족 알림 (20% 이하) | 트레이 알림 | 필요 없음 |
+| 노이즈 제어 전환 (끔 / 노이즈 캔슬링 / 주변음 / 적응형) | AAP 제어 채널 | **MagicAAP 드라이버 필요** |
+| 1% 단위 정확한 배터리 | AAP 제어 채널 | **MagicAAP 드라이버 필요** |
+| `Ctrl+Alt+N` 으로 노이즈 모드 순환 | 전역 단축키 | 위와 같음 |
+
+트레이 아이콘의 숫자는 양쪽 중 낮은 쪽 배터리입니다. 아이콘을 누르면 상세 창이 뜹니다.
+
+### 노이즈 제어와 드라이버
+
+AirPods의 제어 채널은 블루투스 L2CAP(PSM 0x1001)인데, 윈도우는 일반 앱이 이 채널을 직접 여는 것을 허용하지 않습니다.
+그래서 노이즈 제어에는 채널을 대신 열어 주는 커널 드라이버(MagicAAP, MagicPods 앱에 들어 있는 것)가 설치돼 있어야 합니다.
+드라이버가 없으면 노이즈 제어 버튼만 꺼지고 나머지 기능은 그대로 동작합니다.
+같은 채널을 쓰는 다른 앱(MagicPods 등)이 켜져 있으면 한쪽만 값을 받으므로 함께 쓰지 마세요.
+
+## 빌드
+
+.NET 10 SDK가 필요합니다.
+
+```powershell
+dotnet test tests/AirPodsControl.Tests
+dotnet publish src/AirPodsControl -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
+```
+
+`publish\AirPodsControl.exe` 하나만 실행하면 됩니다(런타임 설치 불필요).
+
+## 구조
+
+```
+src/AirPodsControl/Core      광고 해석, AAP 패킷, 착용 판단 (순수 로직, 테스트 대상)
+src/AirPodsControl/Services  BLE 스캔, 드라이버 통신, 미디어 제어, 설정
+src/AirPodsControl/UI        트레이 아이콘, 상세 창
+tests/                       Core 단위 테스트
+```
+
+설정은 `%AppData%\AirPodsControl\settings.json` 에 저장됩니다.
+
+## 참고
+
+광고 형식과 AAP 패킷 배치는 공개된 분석 자료(LibrePods, MagicPodsCore, Earlo, Pods 문서)를 참고해 직접 구현했습니다.

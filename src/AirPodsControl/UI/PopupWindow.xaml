@@ -1,0 +1,84 @@
+<Window x:Class="AirPodsControl.UI.PopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AirPods Control"
+        Width="340" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
+        FontFamily="Segoe UI Variable Text, Malgun Gothic, Segoe UI">
+    <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Margin="10"
+            BorderBrush="#33FFFFFF" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.45"/>
+        </Border.Effect>
+        <StackPanel Margin="18,16,18,14">
+
+            <!-- 제목 -->
+            <TextBlock x:Name="TitleText" Text="AirPods" Foreground="{StaticResource TextBrush}"
+                       FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock x:Name="StatusText" Text="AirPods를 찾는 중…" Foreground="{StaticResource DimBrush}"
+                       FontSize="12" Margin="0,2,0,12" TextWrapping="Wrap"/>
+
+            <!-- 배터리 -->
+            <Grid x:Name="BatteryGrid">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="LeftCard" Grid.Column="0" Background="{StaticResource CardBrush}" CornerRadius="10" Margin="0,0,4,0" Padding="8,10">
+                    <StackPanel>
+                        <TextBlock x:Name="LeftLabel" Text="왼쪽" Foreground="{StaticResource DimBrush}" FontSize="11.5" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="LeftValue" Text="–" Foreground="{StaticResource TextBrush}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <Border Height="5" CornerRadius="2.5" Background="#33FFFFFF" Margin="4,4,4,5">
+                            <Border x:Name="LeftBar" HorizontalAlignment="Left" CornerRadius="2.5" Background="{StaticResource GoodBrush}" Width="0"/>
+                        </Border>
+                        <TextBlock x:Name="LeftNote" Text=" " Foreground="{StaticResource DimBrush}" FontSize="11" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="RightCard" Grid.Column="1" Background="{StaticResource CardBrush}" CornerRadius="10" Margin="4,0" Padding="8,10">
+                    <StackPanel>
+                        <TextBlock Text="오른쪽" Foreground="{StaticResource DimBrush}" FontSize="11.5" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="RightValue" Text="–" Foreground="{StaticResource TextBrush}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <Border Height="5" CornerRadius="2.5" Background="#33FFFFFF" Margin="4,4,4,5">
+                            <Border x:Name="RightBar" HorizontalAlignment="Left" CornerRadius="2.5" Background="{StaticResource GoodBrush}" Width="0"/>
+                        </Border>
+                        <TextBlock x:Name="RightNote" Text=" " Foreground="{StaticResource DimBrush}" FontSize="11" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="CaseCard" Grid.Column="2" Background="{StaticResource CardBrush}" CornerRadius="10" Margin="4,0,0,0" Padding="8,10">
+                    <StackPanel>
+                        <TextBlock Text="케이스" Foreground="{StaticResource DimBrush}" FontSize="11.5" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="CaseValue" Text="–" Foreground="{StaticResource TextBrush}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <Border Height="5" CornerRadius="2.5" Background="#33FFFFFF" Margin="4,4,4,5">
+                            <Border x:Name="CaseBar" HorizontalAlignment="Left" CornerRadius="2.5" Background="{StaticResource GoodBrush}" Width="0"/>
+                        </Border>
+                        <TextBlock x:Name="CaseNote" Text=" " Foreground="{StaticResource DimBrush}" FontSize="11" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 노이즈 제어 -->
+            <TextBlock Text="노이즈 제어" Foreground="{StaticResource DimBrush}" FontSize="11.5" Margin="0,14,0,6"/>
+            <UniformGrid x:Name="ModeGrid" Rows="1" Margin="-3,0">
+                <Button x:Name="ModeOff" Content="끔" Style="{StaticResource ModeButton}" Click="OnModeClick"/>
+                <Button x:Name="ModeAnc" Content="노이즈 캔슬링" Style="{StaticResource ModeButton}" Click="OnModeClick"/>
+                <Button x:Name="ModeTransparency" Content="주변음" Style="{StaticResource ModeButton}" Click="OnModeClick"/>
+                <Button x:Name="ModeAdaptive" Content="적응형" Style="{StaticResource ModeButton}" Click="OnModeClick"/>
+            </UniformGrid>
+            <TextBlock x:Name="ModeHint" Foreground="{StaticResource DimBrush}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+            <!-- 설정 -->
+            <Border Height="1" Background="#22FFFFFF" Margin="0,12,0,8"/>
+            <CheckBox x:Name="AutoPauseCheck" Content="이어폰을 빼면 재생 멈춤" Style="{StaticResource OptionCheck}" Click="OnOptionClick"/>
+            <CheckBox x:Name="AutoResumeCheck" Content="다시 끼면 이어서 재생" Style="{StaticResource OptionCheck}" Click="OnOptionClick"/>
+            <CheckBox x:Name="OnlyConnectedCheck" Content="이 PC에 연결돼 있을 때만 멈춤" Style="{StaticResource OptionCheck}" Click="OnOptionClick"/>
+            <CheckBox x:Name="LowBatteryCheck" Content="배터리 부족 알림 (20% 이하)" Style="{StaticResource OptionCheck}" Click="OnOptionClick"/>
+            <CheckBox x:Name="HotkeyCheck" Content="Ctrl+Alt+N으로 노이즈 모드 전환" Style="{StaticResource OptionCheck}" Click="OnOptionClick"/>
+            <CheckBox x:Name="AutoStartCheck" Content="윈도우 시작 시 자동 실행" Style="{StaticResource OptionCheck}" Click="OnOptionClick"/>
+        </StackPanel>
+    </Border>
+</Window>
