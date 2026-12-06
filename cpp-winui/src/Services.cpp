@@ -105,7 +105,8 @@ namespace apc
                 DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
                 if (length > 0 && length < MAX_PATH)
                 {
-                    std::wstring value = L"\"" + std::wstring(exe) + L"\"";
+                    // 로그인할 때마다 창이 뜨지 않게, 자동 실행은 조용히 시작한다.
+                    std::wstring value = L"\"" + std::wstring(exe) + L"\" --background";
                     RegSetValueExW(key, ValueName, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
                         static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
                 }

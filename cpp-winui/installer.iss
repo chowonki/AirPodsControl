@@ -5,7 +5,7 @@
 ; MagicAAP 드라이버는 들어 있지 않다. 노이즈 제어 등 기기 설정에는 따로 설치해야 한다.
 
 #define AppName "AirPods Control"
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.0"
 #define AppExe "AirPodsControl.exe"
 
 [Setup]
@@ -51,7 +51,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Registry]
 ; 앱 안의 "윈도우 시작 시 자동 실행" 설정과 같은 값이다. 제거할 때는 어느 쪽에서 켰든 지운다.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AirPodsControl"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AirPodsControl"; ValueData: """{app}\{#AppExe}"" --background"; Tasks: autostart
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "AirPodsControl"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]

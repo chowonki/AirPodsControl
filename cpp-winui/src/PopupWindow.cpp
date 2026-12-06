@@ -31,6 +31,61 @@ namespace apc
             return block;
         }
 
+        // ── 배터리 칸에 넣는 작은 그림 ──
+        // 흰 이어폰은 밝은 배경에서 안 보이므로, 같은 모양을 1픽셀 크게 회색으로 먼저 깔아 테두리를 만든다.
+        constexpr double ArtWidth = 46, ArtHeight = 50;
+
+        void AddRound(Canvas const& canvas, double x, double y, double w, double h, double radius, Color color)
+        {
+            Shapes::Rectangle shape;
+            shape.Width(w);
+            shape.Height(h);
+            shape.RadiusX(radius);
+            shape.RadiusY(radius);
+            shape.Fill(SolidColorBrush(color));
+            Canvas::SetLeft(shape, x);
+            Canvas::SetTop(shape, y);
+            canvas.Children().Append(shape);
+        }
+
+        // 이어폰 한 짝: 둥근 머리와 아래로 뻗은 기둥. mirror면 오른쪽 유닛.
+        void AddPod(Canvas const& canvas, bool mirror, double grow, Color color)
+        {
+            auto place = [&](double x, double w) { return mirror ? ArtWidth - x - w : x; };
+            const double head = 25, stemW = 10, stemH = 36;
+            AddRound(canvas, place(7 - grow, head + grow * 2), 3 - grow, head + grow * 2, head + grow * 2,
+                (head + grow * 2) / 2, color);
+            AddRound(canvas, place(25 - grow, stemW + grow * 2), 11 - grow, stemW + grow * 2, stemH + grow * 2,
+                (stemW + grow * 2) / 2, color);
+        }
+
+        FrameworkElement MakeArt(bool pod, bool mirror)
+        {
+            const Color outline{ 0x66, 0x80, 0x80, 0x80 };
+            const Color body{ 0xFF, 0xF7, 0xF7, 0xFA };
+
+            Canvas canvas;
+            canvas.Width(ArtWidth);
+            canvas.Height(ArtHeight);
+            canvas.HorizontalAlignment(HorizontalAlignment::Center);
+            canvas.Margin(Th(0, 2, 0, 6));
+
+            if (pod)
+            {
+                AddPod(canvas, mirror, 1, outline);
+                AddPod(canvas, mirror, 0, body);
+            }
+            else
+            {
+                // 충전 케이스: 둥근 상자, 뚜껑 선, 상태 표시등
+                AddRound(canvas, 0, 7, 46, 38, 13, outline);
+                AddRound(canvas, 1, 8, 44, 36, 12, body);
+                AddRound(canvas, 1, 20, 44, 1.2, 0, Color{ 0x55, 0x80, 0x80, 0x80 });
+                AddRound(canvas, 21, 27, 4, 4, 2, Color{ 0xFF, 0x34, 0xC7, 0x59 });
+            }
+            return canvas;
+        }
+
         bool IsChecked(CheckBox const& box)
         {
             auto value = box.IsChecked();
@@ -122,9 +177,9 @@ namespace apc
             column.Width(GridLength{ 1, GridUnitType::Star });
             batteryGrid.ColumnDefinitions().Append(column);
         }
-        leftCell = MakeCell(L"왼쪽", 0);
-        rightCell = MakeCell(L"오른쪽", 1);
-        caseCell = MakeCell(L"케이스", 2);
+        leftCell = MakeCell(L"왼쪽", 0, Art::LeftPod);
+        rightCell = MakeCell(L"오른쪽", 1, Art::RightPod);
+        caseCell = MakeCell(L"케이스", 2, Art::Case);
         root.Children().Append(batteryGrid);
 
         // 노이즈 제어
@@ -228,9 +283,10 @@ namespace apc
         autoStart = MakeOption(L"윈도우 시작 시 자동 실행", AutoStart::Enabled());
     }
 
-    PopupWindow::Cell PopupWindow::MakeCell(const wchar_t* label, int column)
+    PopupWindow::Cell PopupWindow::MakeCell(const wchar_t* label, int column, Art art)
     {
         Cell cell;
+        cell.art = MakeArt(art != Art::Case, art == Art::RightPod);
         cell.label = Text(label, 11.5, 0.65);
         cell.label.HorizontalAlignment(HorizontalAlignment::Center);
         cell.value = Text(L"–", 22, 1.0, true);
@@ -243,6 +299,7 @@ namespace apc
         cell.note.HorizontalAlignment(HorizontalAlignment::Center);
 
         StackPanel stack;
+        stack.Children().Append(cell.art);
         stack.Children().Append(cell.label);
         stack.Children().Append(cell.value);
         stack.Children().Append(cell.bar);
@@ -404,6 +461,17 @@ namespace apc
         Place();
     }
 
+    void PopupWindow::Open()
+    {
+        if (briefTimer)
+            briefTimer.Stop();
+        brief = false;
+        if (visible)
+            SetForegroundWindow(Handle());
+        else
+            Show();
+    }
+
     void PopupWindow::ShowBriefly()
     {
         if (visible)
@@ -499,6 +567,8 @@ namespace apc
         // 보여 줄 칸만 남기고 그 칸들이 폭을 나눠 갖는다.
         // (헤드폰은 배터리가 하나이고, 착용 중 뚜껑을 닫으면 착용한 유닛만 남는다.)
         leftCell.label.Text(view.headphones ? L"배터리" : L"왼쪽");
+        // 헤드폰에는 이어폰 그림이 맞지 않아 숨긴다.
+        leftCell.art.Visibility(view.headphones ? Visibility::Collapsed : Visibility::Visible);
         const bool shown[] = { view.showLeft, view.showRight, view.showCase };
         Cell* cells[] = { &leftCell, &rightCell, &caseCell };
         int shownCount = 0;
@@ -547,6 +617,8 @@ namespace apc
     void PopupWindow::SetCell(Cell& cell, std::optional<int> percent, bool charging, bool inEar)
     {
         cell.value.Text(PercentText(percent));
+        // 값이 없는 칸은 그림을 흐리게 한다.
+        cell.art.Opacity(percent ? 1.0 : 0.35);
         cell.bar.Value(percent.value_or(0));
 
         // 20% 이하는 빨간색, 그 밖에는 시스템 강조색

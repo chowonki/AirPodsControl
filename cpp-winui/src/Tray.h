@@ -14,6 +14,10 @@ namespace apc
         Tray& operator=(Tray const&) = delete;
 
         std::function<void()> Clicked;
+        // 앱을 한 번 더 실행했을 때(이미 켜져 있으니 창을 열어 달라는 신호)
+        std::function<void()> ShowRequested;
+        // 이미 실행 중인 앱에 창을 열어 달라고 알린다. 받을 앱이 없으면 false.
+        static bool AskRunningInstanceToShow();
         std::function<void()> ExitRequested;
         std::function<void()> HotkeyPressed;
         std::function<void(NoiseMode)> ModeRequested;
@@ -34,6 +38,7 @@ namespace apc
         NOTIFYICONDATAW data{};
         HICON icon{};
         UINT taskbarCreated{};
+        UINT showMessage{};
         std::wstring drawnKey;
         ViewState last;
         bool hotkeyOn{};

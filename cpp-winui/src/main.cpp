@@ -15,10 +15,14 @@ namespace apc
     class Controller
     {
     public:
-        Controller()
+        // quiet: 창을 띄우지 않고 트레이에서만 시작한다(윈도우 시작 시 자동 실행).
+        explicit Controller(bool quiet)
         {
             queue = DispatcherQueue::GetForCurrentThread();
             settings = Settings::Load();
+            // 예전 판이 등록한 자동 실행 값을 지금 형식(조용히 시작)과 지금 위치로 고쳐 쓴다.
+            if (AutoStart::Enabled())
+                AutoStart::Set(true);
 
             popup = std::make_unique<PopupWindow>(settings);
             popup->ModeRequested = [this](NoiseMode mode) { SetMode(mode); };
@@ -34,6 +38,7 @@ namespace apc
 
             tray = std::make_unique<Tray>();
             tray->Clicked = [this] { popup->Toggle(); };
+            tray->ShowRequested = [this] { popup->Open(); };
             tray->ModeRequested = [this](NoiseMode mode) { SetMode(mode); };
             tray->HotkeyPressed = [this] { CycleMode(); };
             tray->ExitRequested = [this] { Exit(); };
@@ -57,6 +62,10 @@ namespace apc
             ApplySettings();
             scanner.EnsureStarted();
             Refresh();
+
+            // 실행된 것을 알 수 있게 창을 잠깐 보여 준다. 그 뒤에는 트레이 아이콘으로 연다.
+            if (!quiet)
+                popup->ShowBriefly();
         }
 
     private:
@@ -328,13 +337,15 @@ namespace
     // XAML 파일 없이 만드는 앱. WinUI 컨트롤의 형식 정보는 XamlControlsXamlMetaDataProvider에 맡긴다.
     struct App : ApplicationT<App, Markup::IXamlMetadataProvider>
     {
+        explicit App(bool quiet) : quiet(quiet) {}
+
         void OnLaunched(LaunchActivatedEventArgs const&)
         {
             try
             {
                 Resources().MergedDictionaries().Append(XamlControlsResources());
                 // 창을 띄우지 않고 트레이에만 머문다. 본체는 프로세스가 끝날 때까지 유지한다.
-                controller = new apc::Controller();
+                controller = new apc::Controller(quiet);
             }
             catch (hresult_error const& error)
             {
@@ -349,17 +360,24 @@ namespace
 
         XamlTypeInfo::XamlControlsXamlMetaDataProvider provider;
         apc::Controller* controller{};
+        bool quiet{};
     };
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
 {
-    // 이미 실행 중이면 조용히 끝낸다.
+    bool quiet = commandLine && wcsstr(commandLine, L"--background") != nullptr;
+
+    // 이미 실행 중이면 새로 켜지 않고, 켜져 있는 쪽의 창을 열어 준다.
     HANDLE single = CreateMutexW(nullptr, TRUE, L"AirPodsControl.SingleInstance");
     if (single && GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        if (!quiet)
+            apc::Tray::AskRunningInstanceToShow();
         return 0;
+    }
 
     init_apartment(apartment_type::single_threaded);
-    Application::Start([](auto&&) { make<App>(); });
+    Application::Start([quiet](auto&&) { make<App>(quiet); });
     return 0;
 }

@@ -22,6 +22,8 @@ namespace apc
         void Toggle();
         // 잠깐 보여 줬다가 스스로 닫는다(연결됐을 때). 이미 열려 있으면 아무것도 하지 않는다.
         void ShowBriefly();
+        // 닫혀 있으면 열고, 열려 있으면 앞으로 가져온다.
+        void Open();
         void Update(ViewState const& view);
 
     private:
@@ -38,6 +40,7 @@ namespace apc
         {
             Border card{ nullptr };
             TextBlock label{ nullptr }, value{ nullptr }, note{ nullptr };
+            winrt::Microsoft::UI::Xaml::FrameworkElement art{ nullptr };
             ProgressBar bar{ nullptr };
         };
 
@@ -60,7 +63,8 @@ namespace apc
         ChoiceRow MakeChoices(const wchar_t* label, std::vector<Choice> const& choices, std::function<void(uint8_t)> picked);
         void SyncChoices(ChoiceRow& row, bool visible, bool enabled, std::optional<uint8_t> current);
         void SyncDeviceSettings();
-        Cell MakeCell(const wchar_t* label, int column);
+        enum class Art { LeftPod, RightPod, Case };
+        Cell MakeCell(const wchar_t* label, int column, Art art);
         void SetCell(Cell& cell, std::optional<int> percent, bool charging, bool inEar);
         CheckBox MakeOption(const wchar_t* label, bool checked);
         void ReadOptions();

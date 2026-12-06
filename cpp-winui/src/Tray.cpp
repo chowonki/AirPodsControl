@@ -6,6 +6,7 @@ namespace apc
     namespace
     {
         const wchar_t* WindowClass = L"AirPodsControl.Tray";
+        const wchar_t* ShowMessageName = L"AirPodsControl.ShowWindow";
         constexpr UINT TrayMessage = WM_APP + 1;
         constexpr int HotkeyId = 0x4150;
         constexpr UINT MenuOpen = 1;
@@ -104,6 +105,7 @@ namespace apc
 
         // 탐색기가 다시 시작되면 아이콘을 다시 올려야 한다.
         taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+        showMessage = RegisterWindowMessageW(ShowMessageName);
 
         window = CreateWindowExW(0, WindowClass, L"AirPods Control", WS_OVERLAPPED, 0, 0, 0, 0,
             nullptr, nullptr, instance, this);
@@ -150,8 +152,21 @@ namespace apc
         return DefWindowProcW(window, message, wParam, lParam);
     }
 
+    bool Tray::AskRunningInstanceToShow()
+    {
+        HWND other = FindWindowW(WindowClass, nullptr);
+        if (!other)
+            return false;
+        return PostMessageW(other, RegisterWindowMessageW(ShowMessageName), 0, 0) != FALSE;
+    }
+
     LRESULT Tray::Handle(UINT message, WPARAM wParam, LPARAM lParam)
     {
+        if (showMessage && message == showMessage)
+        {
+            if (ShowRequested) ShowRequested();
+            return 0;
+        }
         if (message == TrayMessage)
         {
             if (lParam == WM_LBUTTONUP)
