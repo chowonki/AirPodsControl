@@ -14,6 +14,8 @@ namespace apc
         bool lowBatteryAlert{ true };    // 20% 이하 알림
         bool hotkey{ true };             // Ctrl+Alt+N으로 노이즈 모드 순환
         bool showOnConnect{ true };      // AirPods가 연결되면 배터리 창을 잠깐 보여 준다
+        // 이 앱에서 마지막으로 보낸 두 번 탭 동작(TapAction 값). 보낸 적이 없으면 -1.
+        int tapLeft{ -1 }, tapRight{ -1 };
         int rssiThreshold{ -75 };
 
         static Settings Load();

@@ -157,8 +157,9 @@ namespace apc
     };
 
     // 두 번 탭 동작(1·2세대).
-    // 주의: 이 설정의 식별자(0x0C)와 값, 좌우 순서는 공개 자료에서 확인하지 못한 추정이다.
-    // 그래서 기기가 먼저 이 설정값을 알려 준 경우에만 화면에서 바꿀 수 있게 한다.
+    // 주의: 식별자 0x04는 공개된 패킷 예시 하나("Button Mode - Siri" = 09 00 04 01, AAP-Protocol-Defintion)에서
+    // 가져온 것이고, Siri(1) 말고 다른 값과 좌우 순서는 추정이다. 2세대는 이 설정의 현재 값을 알려 주지 않아서
+    // (실제 기록으로 확인) 앱이 마지막으로 보낸 값을 기억해 보여 준다.
     enum class TapAction : uint8_t
     {
         Off = 0,
@@ -226,7 +227,7 @@ namespace apc
         inline constexpr uint8_t SubNoiseMode = 0x0D;
 
         inline constexpr uint8_t SubMicSide = 0x01;
-        inline constexpr uint8_t SubDoubleTap = 0x0C;   // 추정값 (TapAction 설명 참고)
+        inline constexpr uint8_t SubDoubleTap = 0x04;   // TapAction 설명 참고
 
         // 설정 명령: 04 00 04 00 09 00 [식별자] [값1] [값2] 00 00
         inline Bytes SetSetting(uint8_t id, uint8_t value1, uint8_t value2 = 0, uint8_t value3 = 0)

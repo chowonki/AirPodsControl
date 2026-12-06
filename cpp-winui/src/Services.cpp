@@ -46,6 +46,8 @@ namespace apc
             s.lowBatteryAlert = json.GetNamedBoolean(L"LowBatteryAlert", s.lowBatteryAlert);
             s.hotkey = json.GetNamedBoolean(L"Hotkey", s.hotkey);
             s.showOnConnect = json.GetNamedBoolean(L"ShowOnConnect", s.showOnConnect);
+            s.tapLeft = static_cast<int>(json.GetNamedNumber(L"TapLeft", s.tapLeft));
+            s.tapRight = static_cast<int>(json.GetNamedNumber(L"TapRight", s.tapRight));
             s.rssiThreshold = static_cast<int>(json.GetNamedNumber(L"RssiThreshold", s.rssiThreshold));
         }
         catch (...)
@@ -65,6 +67,8 @@ namespace apc
             json.SetNamedValue(L"LowBatteryAlert", JsonValue::CreateBooleanValue(lowBatteryAlert));
             json.SetNamedValue(L"Hotkey", JsonValue::CreateBooleanValue(hotkey));
             json.SetNamedValue(L"ShowOnConnect", JsonValue::CreateBooleanValue(showOnConnect));
+            json.SetNamedValue(L"TapLeft", JsonValue::CreateNumberValue(tapLeft));
+            json.SetNamedValue(L"TapRight", JsonValue::CreateNumberValue(tapRight));
             json.SetNamedValue(L"RssiThreshold", JsonValue::CreateNumberValue(rssiThreshold));
 
             auto path = SettingsPath();

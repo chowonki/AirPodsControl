@@ -158,15 +158,22 @@ namespace apc
             std::thread([this, side] { aap.SetSetting(apc::aap::SubMicSide, static_cast<uint8_t>(side)); }).detach();
         }
 
-        // 한쪽만 바꿔도 패킷에는 양쪽 값이 함께 들어가므로, 기기가 알려 준 현재 값에서 한쪽만 바꿔 보낸다.
+        // 패킷에는 양쪽 값이 함께 들어간다. 기기가 현재 값을 알려 주지 않으므로 마지막으로 보낸 값을 기억해 쓰고,
+        // 반대쪽을 아직 정한 적이 없으면 같은 값을 넣는다.
         void SetTap(bool left, TapAction action)
         {
-            auto current = aap.Setting(apc::aap::SubDoubleTap);
-            if (!current)
+            if (!aap.Connected())
                 return;
-            uint8_t right = (*current)[0], leftValue = (*current)[1];
-            (left ? leftValue : right) = static_cast<uint8_t>(action);
+
+            int value = static_cast<int>(action);
+            (left ? settings.tapLeft : settings.tapRight) = value;
+            if (settings.tapLeft < 0) settings.tapLeft = value;
+            if (settings.tapRight < 0) settings.tapRight = value;
+            settings.Save();
+
+            auto right = static_cast<uint8_t>(settings.tapRight), leftValue = static_cast<uint8_t>(settings.tapLeft);
             std::thread([this, right, leftValue] { aap.SetSetting(apc::aap::SubDoubleTap, right, leftValue); }).detach();
+            Refresh();
         }
 
         void CycleMode()
@@ -289,12 +296,9 @@ namespace apc
 
             if (auto mic = aap.Setting(apc::aap::SubMicSide))
                 view.micSide = (*mic)[0];
-            if (auto tap = aap.Setting(apc::aap::SubDoubleTap))
-            {
-                view.tapRight = (*tap)[0];
-                view.tapLeft = (*tap)[1];
-            }
-            view.showTap = tapModel || view.tapLeft.has_value();
+            if (settings.tapLeft >= 0) view.tapLeft = static_cast<uint8_t>(settings.tapLeft);
+            if (settings.tapRight >= 0) view.tapRight = static_cast<uint8_t>(settings.tapRight);
+            view.showTap = tapModel;
 
             for (auto const& spec : ExtraSettings())
             {

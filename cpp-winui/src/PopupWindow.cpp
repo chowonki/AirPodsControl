@@ -419,11 +419,10 @@ namespace apc
         // 마이크 설정은 드라이버가 있을 때만 의미가 있어 그때만 보여 준다.
         SyncChoices(micRow, last.driverInstalled, connected, last.micSide);
 
-        // 두 번 탭은 기기가 현재 값을 알려 준 경우에만 바꿀 수 있다(값 배치가 추정이라서).
-        bool tapKnown = last.tapLeft && last.tapRight;
+        // 두 번 탭: 기기가 현재 값을 알려 주지 않아, 이 앱에서 마지막으로 보낸 값을 표시한다.
         bool showTap = last.driverInstalled && last.showTap;
-        SyncChoices(tapLeftRow, showTap, connected && tapKnown, last.tapLeft);
-        SyncChoices(tapRightRow, showTap, connected && tapKnown, last.tapRight);
+        SyncChoices(tapLeftRow, showTap, connected, last.tapLeft);
+        SyncChoices(tapRightRow, showTap, connected, last.tapRight);
 
         // 그 밖의 설정은 기기가 값을 알려 준 것만 보여 준다.
         auto const& specs = ExtraSettings();
@@ -443,8 +442,8 @@ namespace apc
         }
 
         std::wstring message;
-        if (showTap && connected && !tapKnown)
-            message = L"AirPods가 두 번 탭 설정값을 알려 주지 않아 바꿀 수 없습니다.";
+        if (showTap && connected)
+            message = L"AirPods가 현재 두 번 탭 값을 알려 주지 않아, 이 앱에서 마지막으로 보낸 값을 표시합니다.";
         tapHint.Text(message);
         tapHint.Visibility(message.empty() ? Visibility::Collapsed : Visibility::Visible);
     }
