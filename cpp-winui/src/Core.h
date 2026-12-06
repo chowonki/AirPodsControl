@@ -29,6 +29,21 @@ namespace apc
         }
     };
 
+    // 배터리 칸 중 무엇을 보여 줄지.
+    struct Shown
+    {
+        bool left{ true }, right{ true }, pcase{ true };
+    };
+
+    // 귀에 꽂은 채로 케이스 뚜껑을 닫으면 케이스와 케이스 안 유닛의 값은 더 갱신되지 않으므로,
+    // 착용한 유닛만 보여 준다. 아무것도 착용하지 않았거나 뚜껑이 열려 있으면 모두 보여 준다.
+    inline Shown ShownCells(PodsState const& s)
+    {
+        if (s.lidOpen || s.WornCount() == 0)
+            return {};
+        return { s.leftInEar, s.rightInEar, false };
+    }
+
     inline constexpr uint16_t AppleCompanyId = 0x004C;
 
     // Apple "Proximity Pairing" 광고(제조사 0x004C, 종류 0x07) 해석.
@@ -76,6 +91,7 @@ namespace apc
         std::wstring name;
         bool headphones{};
         NoiseSupport noise{ NoiseSupport::None };
+        bool doubleTap{};   // 두 번 탭으로 조작하는 모델(1·2세대)
     };
 
     inline DeviceModel ResolveModel(uint16_t modelId)
@@ -83,8 +99,8 @@ namespace apc
         using enum NoiseSupport;
         switch (modelId)
         {
-        case 0x0220: return { L"AirPods", false, None };
-        case 0x0F20: return { L"AirPods 2세대", false, None };
+        case 0x0220: return { L"AirPods", false, None, true };
+        case 0x0F20: return { L"AirPods 2세대", false, None, true };
         case 0x1320: return { L"AirPods 3세대", false, None };
         case 0x1920: return { L"AirPods 4", false, None };
         case 0x1B20: return { L"AirPods 4 (ANC)", false, Adaptive };
@@ -132,6 +148,26 @@ namespace apc
         Adaptive = 4,
     };
 
+    // 통화에 쓸 마이크 쪽. 값은 공개 분석 자료(LibrePods 문서)로 확인된 것이다.
+    enum class MicSide : uint8_t
+    {
+        Auto = 0,
+        Right = 1,
+        Left = 2,
+    };
+
+    // 두 번 탭 동작(1·2세대).
+    // 주의: 이 설정의 식별자(0x0C)와 값, 좌우 순서는 공개 자료에서 확인하지 못한 추정이다.
+    // 그래서 기기가 먼저 이 설정값을 알려 준 경우에만 화면에서 바꿀 수 있게 한다.
+    enum class TapAction : uint8_t
+    {
+        Off = 0,
+        Siri = 1,
+        PlayPause = 2,
+        NextTrack = 3,
+        PreviousTrack = 4,
+    };
+
     // 제어 채널로 받은 정확한(1% 단위) 배터리
     struct AapBattery
     {
@@ -164,14 +200,53 @@ namespace apc
         inline constexpr uint8_t CmdSetting = 0x09;
         inline constexpr uint8_t SubNoiseMode = 0x0D;
 
+        inline constexpr uint8_t SubMicSide = 0x01;
+        inline constexpr uint8_t SubDoubleTap = 0x0C;   // 추정값 (TapAction 설명 참고)
+
+        // 설정 명령: 04 00 04 00 09 00 [식별자] [값1] [값2] 00 00
+        inline Bytes SetSetting(uint8_t id, uint8_t value1, uint8_t value2 = 0)
+        {
+            return { 0x04, 0x00, 0x04, 0x00, CmdSetting, 0x00, id, value1, value2, 0x00, 0x00 };
+        }
+
         inline Bytes SetNoiseMode(NoiseMode mode)
         {
-            return { 0x04, 0x00, 0x04, 0x00, CmdSetting, 0x00, SubNoiseMode, static_cast<uint8_t>(mode), 0x00, 0x00, 0x00 };
+            return SetSetting(SubNoiseMode, static_cast<uint8_t>(mode));
+        }
+
+        inline Bytes SetMicSide(MicSide side)
+        {
+            return SetSetting(SubMicSide, static_cast<uint8_t>(side));
+        }
+
+        // 좌우가 따로인 설정은 값1이 오른쪽, 값2가 왼쪽이다(길게 누르기 설정의 배치를 따른 추정).
+        inline Bytes SetDoubleTap(TapAction left, TapAction right)
+        {
+            return SetSetting(SubDoubleTap, static_cast<uint8_t>(right), static_cast<uint8_t>(left));
         }
 
         inline bool IsFrame(const uint8_t* p, size_t n, uint8_t cmd)
         {
             return p && n >= 7 && p[0] == 0x04 && p[2] == 0x04 && p[4] == cmd;
+        }
+
+        // 기기가 알려 준 설정 하나(식별자와 값 4바이트).
+        struct Setting
+        {
+            uint8_t id{};
+            uint8_t data[4]{};
+        };
+
+        // 설정 알림이 아니면 값이 없다. 짧게 온 경우 모자란 값은 0으로 둔다.
+        inline std::optional<Setting> ParseSetting(const uint8_t* p, size_t n)
+        {
+            if (!IsFrame(p, n, CmdSetting) || n < 8)
+                return std::nullopt;
+            Setting s;
+            s.id = p[6];
+            for (size_t i = 0; i < 4 && 7 + i < n; i++)
+                s.data[i] = p[7 + i];
+            return s;
         }
 
         // 노이즈 모드 알림이 아니면 Unknown.

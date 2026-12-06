@@ -61,8 +61,20 @@ namespace apc
         // 다른 곳을 누르면 닫는다.
         window.Activated([this](auto&&, WindowActivatedEventArgs const& args)
         {
-            if (args.WindowActivationState() == WindowActivationState::Deactivated)
+            if (args.WindowActivationState() != WindowActivationState::Deactivated)
+            {
+                // 잠깐 보여 주던 창을 사용자가 눌렀으면 그때부터는 보통 창처럼 다룬다.
+                if (brief && GetForegroundWindow() == Handle() && (GetAsyncKeyState(VK_LBUTTON) & 0x8000))
+                {
+                    brief = false;
+                    if (briefTimer)
+                        briefTimer.Stop();
+                }
+            }
+            else if (!brief)
+            {
                 Hide();
+            }
         });
         // 닫기(Alt+F4)는 종료가 아니라 숨기기다.
         appWindow.Closing([this](auto&&, AppWindowClosingEventArgs const& args)
@@ -155,6 +167,30 @@ namespace apc
         hint.Margin(Th(0, 6, 0, 0));
         root.Children().Append(hint);
 
+        // AirPods 자체 설정 (제어 채널로 바꾼다)
+        micRow = MakeChoices(L"마이크", {
+            { static_cast<uint8_t>(MicSide::Auto), L"자동" },
+            { static_cast<uint8_t>(MicSide::Left), L"항상 왼쪽" },
+            { static_cast<uint8_t>(MicSide::Right), L"항상 오른쪽" },
+        }, [this](uint8_t value) { if (MicRequested) MicRequested(static_cast<MicSide>(value)); });
+
+        const std::vector<Choice> tapChoices = {
+            { static_cast<uint8_t>(TapAction::Off), L"끔" },
+            { static_cast<uint8_t>(TapAction::Siri), L"Siri" },
+            { static_cast<uint8_t>(TapAction::PlayPause), L"재생" },
+            { static_cast<uint8_t>(TapAction::NextTrack), L"다음" },
+            { static_cast<uint8_t>(TapAction::PreviousTrack), L"이전" },
+        };
+        tapLeftRow = MakeChoices(L"두 번 탭 — 왼쪽", tapChoices,
+            [this](uint8_t value) { if (TapRequested) TapRequested(true, static_cast<TapAction>(value)); });
+        tapRightRow = MakeChoices(L"두 번 탭 — 오른쪽", tapChoices,
+            [this](uint8_t value) { if (TapRequested) TapRequested(false, static_cast<TapAction>(value)); });
+
+        tapHint = Text(L"", 11, 0.65);
+        tapHint.TextWrapping(TextWrapping::Wrap);
+        tapHint.Margin(Th(0, 6, 0, 0));
+        root.Children().Append(tapHint);
+
         // 설정
         Border line;
         line.Height(1);
@@ -167,6 +203,7 @@ namespace apc
         onlyConnected = MakeOption(L"이 PC에 연결돼 있을 때만 멈춤", settings.onlyWhenConnected);
         lowBattery = MakeOption(L"배터리 부족 알림 (20% 이하)", settings.lowBatteryAlert);
         hotkey = MakeOption(L"Ctrl+Alt+N으로 노이즈 모드 전환", settings.hotkey);
+        showOnConnect = MakeOption(L"AirPods가 연결되면 이 창 잠깐 표시", settings.showOnConnect);
         autoStart = MakeOption(L"윈도우 시작 시 자동 실행", AutoStart::Enabled());
     }
 
@@ -201,6 +238,74 @@ namespace apc
         return cell;
     }
 
+    PopupWindow::ChoiceRow PopupWindow::MakeChoices(const wchar_t* label, std::vector<Choice> const& choices,
+        std::function<void(uint8_t)> picked)
+    {
+        ChoiceRow row;
+        row.label = Text(label, 11.5, 0.65);
+        row.label.Margin(Th(0, 12, 0, 6));
+        root.Children().Append(row.label);
+
+        row.grid = Grid();
+        row.grid.ColumnSpacing(6);
+        int column = 0;
+        for (auto const& choice : choices)
+        {
+            ColumnDefinition definition;
+            definition.Width(GridLength{ 1, GridUnitType::Star });
+            row.grid.ColumnDefinitions().Append(definition);
+
+            Primitives::ToggleButton button;
+            button.Content(box_value(hstring{ choice.label }));
+            button.FontSize(12);
+            button.Padding(Th(2, 7, 2, 7));
+            button.HorizontalAlignment(HorizontalAlignment::Stretch);
+            uint8_t value = choice.value;
+            button.Click([this, value, picked](auto&&, auto&&)
+            {
+                picked(value);
+                // 보낸 값이 반영될 때까지는 누르기 전 표시를 유지한다.
+                SyncDeviceSettings();
+            });
+            Grid::SetColumn(button, column++);
+            row.grid.Children().Append(button);
+            row.buttons.emplace_back(value, button);
+        }
+        root.Children().Append(row.grid);
+        return row;
+    }
+
+    void PopupWindow::SyncChoices(ChoiceRow& row, bool visible, bool enabled, std::optional<uint8_t> current)
+    {
+        auto visibility = visible ? Visibility::Visible : Visibility::Collapsed;
+        row.label.Visibility(visibility);
+        row.grid.Visibility(visibility);
+        for (auto& [value, button] : row.buttons)
+        {
+            button.IsEnabled(enabled);
+            button.IsChecked(IReference<bool>{ current && *current == value });
+        }
+    }
+
+    void PopupWindow::SyncDeviceSettings()
+    {
+        bool connected = last.controlConnected;
+        // 마이크 설정은 드라이버가 있을 때만 의미가 있어 그때만 보여 준다.
+        SyncChoices(micRow, last.driverInstalled, connected, last.micSide);
+
+        // 두 번 탭은 기기가 현재 값을 알려 준 경우에만 바꿀 수 있다(값 배치가 추정이라서).
+        bool tapKnown = last.tapLeft && last.tapRight;
+        bool showTap = last.driverInstalled && last.showTap;
+        SyncChoices(tapLeftRow, showTap, connected && tapKnown, last.tapLeft);
+        SyncChoices(tapRightRow, showTap, connected && tapKnown, last.tapRight);
+
+        std::wstring message;
+        if (showTap && connected && !tapKnown)
+            message = L"AirPods가 두 번 탭 설정값을 알려 주지 않아 바꿀 수 없습니다.";
+        tapHint.Text(message);
+        tapHint.Visibility(message.empty() ? Visibility::Collapsed : Visibility::Visible);
+    }
+
     CheckBox PopupWindow::MakeOption(const wchar_t* label, bool checked)
     {
         CheckBox box;
@@ -220,6 +325,7 @@ namespace apc
         settings.onlyWhenConnected = IsChecked(onlyConnected);
         settings.lowBatteryAlert = IsChecked(lowBattery);
         settings.hotkey = IsChecked(hotkey);
+        settings.showOnConnect = IsChecked(showOnConnect);
         settings.Save();
 
         bool wantAutoStart = IsChecked(autoStart);
@@ -240,6 +346,11 @@ namespace apc
             return;
         }
 
+        Show();
+    }
+
+    void PopupWindow::Show()
+    {
         visible = true;
         Place();
         if (!activatedOnce)
@@ -255,8 +366,49 @@ namespace apc
         Place();
     }
 
+    void PopupWindow::ShowBriefly()
+    {
+        if (visible)
+            return;
+
+        // 하던 일을 방해하지 않게, 창을 띄운 뒤 포커스는 원래 창에 돌려준다.
+        HWND previous = GetForegroundWindow();
+        brief = true;
+        Show();
+        if (previous && previous != Handle())
+            SetForegroundWindow(previous);
+
+        if (!briefTimer)
+        {
+            briefTimer = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread().CreateTimer();
+            briefTimer.Tick([this](auto&&, auto&&) { OnBriefTick(); });
+        }
+        briefTimer.Interval(std::chrono::seconds(6));
+        briefTimer.Start();
+    }
+
+    // 마우스가 창 위에 있으면(보고 있거나 누르려는 중이면) 닫지 않고 조금 더 기다린다.
+    void PopupWindow::OnBriefTick()
+    {
+        if (visible)
+        {
+            POINT cursor{};
+            RECT bounds{};
+            if (GetCursorPos(&cursor) && GetWindowRect(Handle(), &bounds) && PtInRect(&bounds, cursor))
+            {
+                briefTimer.Interval(std::chrono::seconds(2));
+                return;
+            }
+        }
+        briefTimer.Stop();
+        Hide();
+    }
+
     void PopupWindow::Hide()
     {
+        if (briefTimer)
+            briefTimer.Stop();
+        brief = false;
         if (!visible)
             return;
         visible = false;
@@ -304,18 +456,30 @@ namespace apc
         status.Text(view.status);
         batteryGrid.Opacity(view.stale ? 0.45 : 1.0);
 
-        // 헤드폰은 배터리가 하나라 왼쪽 칸만 넓혀 쓴다.
+        // 보여 줄 칸만 남기고 그 칸들이 폭을 나눠 갖는다.
+        // (헤드폰은 배터리가 하나이고, 착용 중 뚜껑을 닫으면 착용한 유닛만 남는다.)
         leftCell.label.Text(view.headphones ? L"배터리" : L"왼쪽");
-        auto others = view.headphones ? Visibility::Collapsed : Visibility::Visible;
-        rightCell.card.Visibility(others);
-        caseCell.card.Visibility(others);
-        Grid::SetColumnSpan(leftCell.card, view.headphones ? 3 : 1);
+        const bool shown[] = { view.showLeft, view.showRight, view.showCase };
+        Cell* cells[] = { &leftCell, &rightCell, &caseCell };
+        int shownCount = 0;
+        for (bool value : shown)
+            shownCount += value ? 1 : 0;
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            // 모두 숨기게 되는 경우는 없지만, 그렇더라도 빈 화면이 되지 않게 전부 보여 준다.
+            bool show = shown[i] || shownCount == 0;
+            cells[i]->card.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+            batteryGrid.ColumnDefinitions().GetAt(i).Width(
+                show ? GridLength{ 1, GridUnitType::Star } : GridLength{ 0, GridUnitType::Pixel });
+        }
+        batteryGrid.ColumnSpacing(shownCount == 3 || shownCount == 0 ? 8 : 4);
 
         SetCell(leftCell, view.left, view.leftCharging, view.hasData && view.leftInEar);
         SetCell(rightCell, view.right, view.rightCharging, view.hasData && view.rightInEar);
         SetCell(caseCell, view.pcase, view.caseCharging, false);
 
         SyncModeButtons();
+        SyncDeviceSettings();
 
         std::wstring message;
         if (!view.driverInstalled)

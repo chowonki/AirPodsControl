@@ -12,9 +12,14 @@ namespace apc
 
         std::function<void(NoiseMode)> ModeRequested;
         std::function<void()> SettingsChanged;
+        std::function<void(MicSide)> MicRequested;
+        // (왼쪽 유닛인지, 동작)
+        std::function<void(bool, TapAction)> TapRequested;
 
         // 열려 있으면 닫고, 닫혀 있으면 연다.
         void Toggle();
+        // 잠깐 보여 줬다가 스스로 닫는다(연결됐을 때). 이미 열려 있으면 아무것도 하지 않는다.
+        void ShowBriefly();
         void Update(ViewState const& view);
 
     private:
@@ -40,14 +45,28 @@ namespace apc
             ToggleButton button{ nullptr };
         };
 
+        // 여러 값 중 하나를 고르는 버튼 한 줄
+        struct ChoiceRow
+        {
+            TextBlock label{ nullptr };
+            Grid grid{ nullptr };
+            std::vector<std::pair<uint8_t, ToggleButton>> buttons;
+        };
+        struct Choice { uint8_t value; const wchar_t* label; };
+
         void Build();
+        ChoiceRow MakeChoices(const wchar_t* label, std::vector<Choice> const& choices, std::function<void(uint8_t)> picked);
+        void SyncChoices(ChoiceRow& row, bool visible, bool enabled, std::optional<uint8_t> current);
+        void SyncDeviceSettings();
         Cell MakeCell(const wchar_t* label, int column);
         void SetCell(Cell& cell, std::optional<int> percent, bool charging, bool inEar);
         CheckBox MakeOption(const wchar_t* label, bool checked);
         void ReadOptions();
         void SyncModeButtons();
         void Place();
+        void Show();
         void Hide();
+        void OnBriefTick();
         HWND Handle();
 
         Settings& settings;
@@ -55,6 +74,8 @@ namespace apc
         std::chrono::steady_clock::time_point hiddenAt{};
         bool visible{};
         bool activatedOnce{};
+        bool brief{};   // 잠깐 보여 주는 중(포커스를 잃어도 닫지 않는다)
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer briefTimer{ nullptr };
 
         winrt::Microsoft::UI::Xaml::Window window{ nullptr };
         winrt::Microsoft::UI::Windowing::AppWindow appWindow{ nullptr };
@@ -63,7 +84,9 @@ namespace apc
         Grid batteryGrid{ nullptr };
         Cell leftCell, rightCell, caseCell;
         std::vector<ModeButton> modeButtons;
+        ChoiceRow micRow, tapLeftRow, tapRightRow;
+        TextBlock tapHint{ nullptr };
         CheckBox autoPause{ nullptr }, autoResume{ nullptr }, onlyConnected{ nullptr },
-            lowBattery{ nullptr }, hotkey{ nullptr }, autoStart{ nullptr };
+            lowBattery{ nullptr }, hotkey{ nullptr }, showOnConnect{ nullptr }, autoStart{ nullptr };
     };
 }

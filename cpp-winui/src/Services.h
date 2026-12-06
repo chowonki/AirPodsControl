@@ -1,5 +1,7 @@
 #pragma once
 #include "Core.h"
+#include <array>
+#include <map>
 
 namespace apc
 {
@@ -11,6 +13,7 @@ namespace apc
         bool onlyWhenConnected{ true };  // 이 PC에 연결돼 있을 때만 자동 일시정지
         bool lowBatteryAlert{ true };    // 20% 이하 알림
         bool hotkey{ true };             // Ctrl+Alt+N으로 노이즈 모드 순환
+        bool showOnConnect{ true };      // AirPods가 연결되면 배터리 창을 잠깐 보여 준다
         int rssiThreshold{ -75 };
 
         static Settings Load();
@@ -75,6 +78,12 @@ namespace apc
         // 노이즈 제어 모드를 바꾼다. 잠깐 막힐 수 있으니 화면 스레드에서 직접 부르지 말 것.
         bool SetNoiseMode(NoiseMode value);
 
+        // 기기가 알려 준 설정값(식별자별 4바이트). 아직 못 받았으면 비어 있다.
+        using SettingValue = std::array<uint8_t, 4>;
+        std::optional<SettingValue> Setting(uint8_t id);
+        // 설정 하나를 바꾼다. SetNoiseMode처럼 화면 스레드 밖에서 부른다.
+        bool SetSetting(uint8_t id, uint8_t value1, uint8_t value2 = 0);
+
     private:
         void Run();
         void Sleep(int milliseconds);
@@ -86,6 +95,8 @@ namespace apc
         static bool WriteRaw(HANDLE file, aap::Bytes const& data);
         static std::vector<std::wstring> FindDevicePaths();
         void Notify() { if (Changed) Changed(); }
+        // 주고받은 설정 패킷을 %AppData%\AirPodsControl\aap-log.txt 에 남긴다(문제 확인용).
+        void Log(char direction, const uint8_t* data, size_t length);
 
         std::atomic<bool> driverInstalled{ false };
         std::atomic<bool> connected{ false };
@@ -99,6 +110,9 @@ namespace apc
 
         std::mutex stateMutex;
         std::optional<AapBattery> battery;
+        std::map<uint8_t, SettingValue> settings;
+        std::mutex logMutex;
+        int logLines{};
         std::chrono::steady_clock::time_point batteryTime{};
     };
 

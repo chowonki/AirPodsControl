@@ -23,6 +23,8 @@ namespace apc
             popup = std::make_unique<PopupWindow>(settings);
             popup->ModeRequested = [this](NoiseMode mode) { SetMode(mode); };
             popup->SettingsChanged = [this] { ApplySettings(); };
+            popup->MicRequested = [this](MicSide side) { SetMic(side); };
+            popup->TapRequested = [this](bool left, TapAction action) { SetTap(left, action); };
 
             tray = std::make_unique<Tray>();
             tray->Clicked = [this] { popup->Toggle(); };
@@ -84,6 +86,7 @@ namespace apc
             try
             {
                 pcConnected = co_await IsAirPodsConnectedAsync();
+                connectionChecked = true;
             }
             catch (...)
             {
@@ -133,6 +136,24 @@ namespace apc
             std::thread([this, mode] { aap.SetNoiseMode(mode); }).detach();
         }
 
+        void SetMic(MicSide side)
+        {
+            if (!aap.Connected())
+                return;
+            std::thread([this, side] { aap.SetSetting(apc::aap::SubMicSide, static_cast<uint8_t>(side)); }).detach();
+        }
+
+        // 한쪽만 바꿔도 패킷에는 양쪽 값이 함께 들어가므로, 기기가 알려 준 현재 값에서 한쪽만 바꿔 보낸다.
+        void SetTap(bool left, TapAction action)
+        {
+            auto current = aap.Setting(apc::aap::SubDoubleTap);
+            if (!current)
+                return;
+            uint8_t right = (*current)[0], leftValue = (*current)[1];
+            (left ? leftValue : right) = static_cast<uint8_t>(action);
+            std::thread([this, right, leftValue] { aap.SetSetting(apc::aap::SubDoubleTap, right, leftValue); }).detach();
+        }
+
         void CycleMode()
         {
             if (!aap.Connected())
@@ -154,8 +175,31 @@ namespace apc
             SetMode(next);
         }
 
+        // 연결되는 순간 배터리 창을 잠깐 띄운다.
+        void WatchConnection()
+        {
+            // 첫 확인이 끝나기 전에는 판단하지 않는다(앱을 켤 때 이미 연결돼 있던 것은 띄우지 않는다).
+            if (!connectionChecked)
+                return;
+
+            bool now = pcConnected || aap.Connected();
+            bool rose = now && !wasConnected && connectionSeen;
+            wasConnected = now;
+            connectionSeen = true;
+            if (!rose || !settings.showOnConnect)
+                return;
+
+            // 연결이 잠깐 끊겼다 붙는 경우에 창이 거듭 뜨지 않게 1분 간격을 둔다.
+            auto time = std::chrono::steady_clock::now();
+            if (time - lastConnectPopup < std::chrono::minutes(1))
+                return;
+            lastConnectPopup = time;
+            popup->ShowBriefly();
+        }
+
         void Refresh()
         {
+            WatchConnection();
             auto view = BuildView();
             tray->Update(view);
             popup->Update(view);
@@ -169,10 +213,12 @@ namespace apc
             bool controlConnected = aap.Connected();
             // 제어 채널로 받은 1% 단위 값이 최근 것이면 광고의 10% 단위 값보다 우선한다.
             auto exact = aap.RecentBattery();
+            bool tapModel = false;
 
             if (hasData)
             {
                 auto model = ResolveModel(state->modelId);
+                tapModel = model.doubleTap;
                 view.title = model.name;
                 view.headphones = model.headphones;
                 view.support = model.noise;
@@ -211,6 +257,29 @@ namespace apc
             view.driverInstalled = aap.DriverInstalled();
             view.controlConnected = controlConnected;
             view.mode = aap.Mode();
+
+            // 착용 중에 케이스 뚜껑을 닫으면 착용한 유닛만 보여 준다.
+            if (hasData && !stale && !view.headphones)
+            {
+                auto shown = ShownCells(*state);
+                view.showLeft = shown.left;
+                view.showRight = shown.right;
+                view.showCase = shown.pcase;
+                if (!shown.left) view.left.reset();
+                if (!shown.right) view.right.reset();
+                if (!shown.pcase) view.pcase.reset();
+            }
+            if (view.headphones)
+                view.showRight = view.showCase = false;
+
+            if (auto mic = aap.Setting(apc::aap::SubMicSide))
+                view.micSide = (*mic)[0];
+            if (auto tap = aap.Setting(apc::aap::SubDoubleTap))
+            {
+                view.tapRight = (*tap)[0];
+                view.tapLeft = (*tap)[1];
+            }
+            view.showTap = tapModel || view.tapLeft.has_value();
             return view;
         }
 
@@ -235,6 +304,8 @@ namespace apc
         std::optional<PodsState> state;
         std::chrono::steady_clock::time_point stateTime{};
         bool pcConnected{};
+        bool connectionChecked{}, connectionSeen{}, wasConnected{};
+        std::chrono::steady_clock::time_point lastConnectPopup{};
         bool lowWarned{};
         int tick{};
     };

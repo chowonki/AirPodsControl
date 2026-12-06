@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Services.h"
+#include <cstdio>
 
 using namespace winrt;
 using namespace winrt::Windows::Devices::Bluetooth;
@@ -44,6 +45,7 @@ namespace apc
             s.onlyWhenConnected = json.GetNamedBoolean(L"OnlyWhenConnected", s.onlyWhenConnected);
             s.lowBatteryAlert = json.GetNamedBoolean(L"LowBatteryAlert", s.lowBatteryAlert);
             s.hotkey = json.GetNamedBoolean(L"Hotkey", s.hotkey);
+            s.showOnConnect = json.GetNamedBoolean(L"ShowOnConnect", s.showOnConnect);
             s.rssiThreshold = static_cast<int>(json.GetNamedNumber(L"RssiThreshold", s.rssiThreshold));
         }
         catch (...)
@@ -62,6 +64,7 @@ namespace apc
             json.SetNamedValue(L"OnlyWhenConnected", JsonValue::CreateBooleanValue(onlyWhenConnected));
             json.SetNamedValue(L"LowBatteryAlert", JsonValue::CreateBooleanValue(lowBatteryAlert));
             json.SetNamedValue(L"Hotkey", JsonValue::CreateBooleanValue(hotkey));
+            json.SetNamedValue(L"ShowOnConnect", JsonValue::CreateBooleanValue(showOnConnect));
             json.SetNamedValue(L"RssiThreshold", JsonValue::CreateNumberValue(rssiThreshold));
 
             auto path = SettingsPath();
@@ -260,6 +263,7 @@ namespace apc
             {
                 std::lock_guard lock(stateMutex);
                 battery.reset();
+                settings.clear();
             }
             SetConnected(false);
             Sleep(2500);
@@ -355,9 +359,15 @@ namespace apc
 
     void AapClient::HandleFrame(const uint8_t* data, size_t length)
     {
-        if (auto value = aap::ParseNoiseMode(data, length); value != NoiseMode::Unknown)
+        if (auto setting = aap::ParseSetting(data, length))
         {
-            mode = static_cast<uint8_t>(value);
+            {
+                std::lock_guard lock(stateMutex);
+                settings[setting->id] = { setting->data[0], setting->data[1], setting->data[2], setting->data[3] };
+            }
+            Log('<', data, length);
+            if (auto value = aap::ParseNoiseMode(data, length); value != NoiseMode::Unknown)
+                mode = static_cast<uint8_t>(value);
             Notify();
         }
         else if (auto parsed = aap::ParseBattery(data, length))
@@ -401,6 +411,63 @@ namespace apc
         mode = static_cast<uint8_t>(value);
         Notify();
         return true;
+    }
+
+    std::optional<AapClient::SettingValue> AapClient::Setting(uint8_t id)
+    {
+        std::lock_guard lock(stateMutex);
+        if (auto found = settings.find(id); connected && found != settings.end())
+            return found->second;
+        return std::nullopt;
+    }
+
+    bool AapClient::SetSetting(uint8_t id, uint8_t value1, uint8_t value2)
+    {
+        auto packet = aap::SetSetting(id, value1, value2);
+        bool ok = Send(packet, 1);
+        Log(ok ? '>' : '!', packet.data(), packet.size());
+        if (!ok)
+            return false;
+
+        {
+            std::lock_guard lock(stateMutex);
+            settings[id] = { value1, value2, 0, 0 };
+        }
+        Notify();
+        return true;
+    }
+
+    // 한 줄: 시각, 방향(< 받음, > 보냄, ! 보내기 실패), 바이트(16진수).
+    void AapClient::Log(char direction, const uint8_t* data, size_t length)
+    {
+        try
+        {
+            std::lock_guard lock(logMutex);
+            // 실행할 때마다 새로 쓰고, 끝없이 커지지 않게 줄 수를 제한한다.
+            if (logLines >= 2000)
+                return;
+
+            auto path = SettingsPath().parent_path() / L"aap-log.txt";
+            std::error_code ignored;
+            std::filesystem::create_directories(path.parent_path(), ignored);
+            std::ofstream file(path, logLines == 0 ? std::ios::trunc : std::ios::app);
+            logLines++;
+
+            SYSTEMTIME now{};
+            GetLocalTime(&now);
+            char line[64]{};
+            snprintf(line, sizeof(line), "%02d:%02d:%02d %c", now.wHour, now.wMinute, now.wSecond, direction);
+            file << line;
+            for (size_t i = 0; i < length && i < 32; i++)
+            {
+                snprintf(line, sizeof(line), " %02X", data[i]);
+                file << line;
+            }
+            file << "\n";
+        }
+        catch (...)
+        {
+        }
     }
 
     bool AapClient::Send(aap::Bytes const& data, int repeat)

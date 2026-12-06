@@ -162,8 +162,65 @@ static void EarTests()
     }
 }
 
+static void TestSettings()
+{
+    using namespace apc;
+    // 마이크: 04 00 04 00 09 00 01 [0 자동 | 1 오른쪽 | 2 왼쪽] 00 00 00
+    const aap::Bytes micLeft = { 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00 };
+    CHECK(aap::SetMicSide(MicSide::Left) == micLeft);
+    CHECK(aap::SetMicSide(MicSide::Auto)[7] == 0x00);
+    CHECK(aap::SetMicSide(MicSide::Right)[7] == 0x01);
+
+    // 두 번 탭: 값1이 오른쪽, 값2가 왼쪽
+    auto tap = aap::SetDoubleTap(TapAction::Siri, TapAction::NextTrack);
+    CHECK(tap.size() == 11 && tap[6] == aap::SubDoubleTap);
+    CHECK(tap[7] == 0x03 && tap[8] == 0x01);
+
+    // 노이즈 모드 패킷은 전과 같아야 한다.
+    const aap::Bytes anc = { 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x02, 0x00, 0x00, 0x00 };
+    CHECK(aap::SetNoiseMode(NoiseMode::NoiseCancellation) == anc);
+
+    auto parsed = aap::ParseSetting(micLeft.data(), micLeft.size());
+    CHECK(parsed && parsed->id == 0x01 && parsed->data[0] == 0x02 && parsed->data[1] == 0x00);
+    // 짧게 온 알림은 모자란 값을 0으로 둔다.
+    const uint8_t shortFrame[] = { 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0C, 0x02 };
+    auto shortParsed = aap::ParseSetting(shortFrame, sizeof(shortFrame));
+    CHECK(shortParsed && shortParsed->id == 0x0C && shortParsed->data[0] == 0x02 && shortParsed->data[3] == 0x00);
+    // 배터리 알림은 설정이 아니다.
+    const uint8_t battery[] = { 0x04, 0x00, 0x04, 0x00, 0x04, 0x00, 0x01, 0x02, 0x01, 0x50, 0x02, 0x01 };
+    CHECK(!aap::ParseSetting(battery, sizeof(battery)));
+
+    CHECK(ResolveModel(0x0F20).doubleTap);
+    CHECK(!ResolveModel(0x1420).doubleTap);
+}
+
+static void TestShownCells()
+{
+    using namespace apc;
+    PodsState s;
+    s.leftInEar = true;
+    s.lidOpen = false;
+    // 한쪽만 끼고 뚜껑을 닫으면 그 유닛만
+    auto shown = ShownCells(s);
+    CHECK(shown.left && !shown.right && !shown.pcase);
+    // 양쪽 다 끼면 양쪽, 케이스는 숨김
+    s.rightInEar = true;
+    shown = ShownCells(s);
+    CHECK(shown.left && shown.right && !shown.pcase);
+    // 뚜껑이 열려 있으면 전부
+    s.lidOpen = true;
+    shown = ShownCells(s);
+    CHECK(shown.left && shown.right && shown.pcase);
+    // 아무것도 안 끼면 뚜껑이 닫혀 있어도 전부
+    s = {};
+    shown = ShownCells(s);
+    CHECK(shown.left && shown.right && shown.pcase);
+}
+
 int main()
 {
+    TestSettings();
+    TestShownCells();
     ProximityTests();
     ModelTests();
     AapTests();
