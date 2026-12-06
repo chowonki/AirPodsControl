@@ -204,9 +204,9 @@ namespace apc
         inline constexpr uint8_t SubDoubleTap = 0x0C;   // 추정값 (TapAction 설명 참고)
 
         // 설정 명령: 04 00 04 00 09 00 [식별자] [값1] [값2] 00 00
-        inline Bytes SetSetting(uint8_t id, uint8_t value1, uint8_t value2 = 0)
+        inline Bytes SetSetting(uint8_t id, uint8_t value1, uint8_t value2 = 0, uint8_t value3 = 0)
         {
-            return { 0x04, 0x00, 0x04, 0x00, CmdSetting, 0x00, id, value1, value2, 0x00, 0x00 };
+            return { 0x04, 0x00, 0x04, 0x00, CmdSetting, 0x00, id, value1, value2, value3, 0x00 };
         }
 
         inline Bytes SetNoiseMode(NoiseMode mode)
@@ -294,6 +294,57 @@ namespace apc
                 return std::nullopt;
             return b;
         }
+    }
+
+    // ── 그 밖의 기기 설정 ──
+    // 값은 MagicPodsCore(MagicAAP 드라이버를 만든 쪽의 공개 소스)에 있는 것을 따랐다.
+    // 모델마다 지원하는 설정이 다른데, 기기는 연결될 때 자기가 가진 설정의 현재 값을 알려 주므로
+    // "값을 알려 준 설정만" 화면에 보여 준다. 현재 값을 알려 주지 않는 설정(길게 누르기 동작 등)은 넣지 않았다.
+    struct SettingChoice
+    {
+        const wchar_t* label;
+        uint8_t v1{}, v2{}, v3{};
+    };
+
+    struct SettingSpec
+    {
+        uint8_t id;
+        const wchar_t* label;
+        std::vector<SettingChoice> choices;
+        // 값 몇 바이트를 비교해 현재 선택을 찾을지
+        int compare{ 1 };
+    };
+
+    inline std::vector<SettingSpec> const& ExtraSettings()
+    {
+        static const std::vector<SettingChoice> onOff = { { L"켬", 0x01 }, { L"끔", 0x02 } };
+        static const std::vector<SettingSpec> specs = {
+            { 0x28, L"대화 인지", onOff },
+            { 0x26, L"개인 맞춤형 음량", onOff },
+            { 0x1B, L"한쪽만 착용해도 노이즈 캔슬링", onOff },
+            { 0x37, L"큰 소리 줄이기", onOff },
+            { 0x35, L"잠들면 재생 멈춤", onOff },
+            { 0x3B, L"충전 최적화", onOff },
+            { 0x25, L"쓸어서 음량 조절", onOff },
+            { 0x23, L"쓸기 인식 간격", { { L"기본", 0x00 }, { L"길게", 0x01 }, { L"가장 길게", 0x02 } } },
+            { 0x17, L"누르기 속도", { { L"기본", 0x00 }, { L"느리게", 0x01 }, { L"가장 느리게", 0x02 } } },
+            { 0x18, L"길게 누르기 시간", { { L"기본", 0x00 }, { L"짧게", 0x01 }, { L"가장 짧게", 0x02 } } },
+            // 통화 종료를 한 번 누르기로 하면 음소거는 두 번 누르기가 되고, 반대도 마찬가지다.
+            { 0x24, L"통화 종료", { { L"한 번 누르기", 0x21, 0x22, 0x03 }, { L"두 번 누르기", 0x21, 0x23, 0x02 } }, 3 },
+        };
+        return specs;
+    }
+
+    // 기기가 알려 준 값이 몇 번째 선택인지. 모르는 값이면 -1.
+    inline int MatchChoice(SettingSpec const& spec, const uint8_t* data)
+    {
+        for (size_t i = 0; i < spec.choices.size(); i++)
+        {
+            auto const& c = spec.choices[i];
+            if (data[0] == c.v1 && (spec.compare < 2 || data[1] == c.v2) && (spec.compare < 3 || data[2] == c.v3))
+                return static_cast<int>(i);
+        }
+        return -1;
     }
 
     // ── 착용 판단 ──

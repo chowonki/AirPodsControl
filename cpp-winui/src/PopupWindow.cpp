@@ -44,7 +44,12 @@ namespace apc
         window.Title(L"AirPods Control");
         appWindow = window.AppWindow();
         Build();
-        window.Content(root);
+        // 설정 줄이 많은 모델에서는 화면보다 길어질 수 있어 스크롤로 감싼다.
+        scroller = ScrollViewer();
+        scroller.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+        scroller.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);
+        scroller.Content(root);
+        window.Content(scroller);
         window.SystemBackdrop(Media::DesktopAcrylicBackdrop());
 
         // 제목 표시줄 없는 작은 창. 테두리는 남겨 둬야 윈도우 11의 둥근 모서리와 그림자가 유지된다.
@@ -191,6 +196,22 @@ namespace apc
         tapHint.Margin(Th(0, 6, 0, 0));
         root.Children().Append(tapHint);
 
+        for (auto const& spec : ExtraSettings())
+        {
+            std::vector<Choice> choices;
+            for (size_t i = 0; i < spec.choices.size(); i++)
+                choices.push_back({ static_cast<uint8_t>(i), spec.choices[i].label });
+            uint8_t id = spec.id;
+            extraRows.push_back(MakeChoices(spec.label, choices, [this, id](uint8_t index)
+            {
+                for (auto const& candidate : ExtraSettings())
+                {
+                    if (candidate.id == id && index < candidate.choices.size() && ExtraRequested)
+                        ExtraRequested(id, candidate.choices[index]);
+                }
+            }));
+        }
+
         // 설정
         Border line;
         line.Height(1);
@@ -298,6 +319,23 @@ namespace apc
         bool showTap = last.driverInstalled && last.showTap;
         SyncChoices(tapLeftRow, showTap, connected && tapKnown, last.tapLeft);
         SyncChoices(tapRightRow, showTap, connected && tapKnown, last.tapRight);
+
+        // 그 밖의 설정은 기기가 값을 알려 준 것만 보여 준다.
+        auto const& specs = ExtraSettings();
+        for (size_t i = 0; i < specs.size() && i < extraRows.size(); i++)
+        {
+            bool reported = false;
+            std::optional<uint8_t> current;
+            for (auto const& [id, index] : last.extras)
+            {
+                if (id != specs[i].id)
+                    continue;
+                reported = true;
+                if (index >= 0)
+                    current = static_cast<uint8_t>(index);
+            }
+            SyncChoices(extraRows[i], reported, connected, current);
+        }
 
         std::wstring message;
         if (showTap && connected && !tapKnown)
@@ -434,6 +472,8 @@ namespace apc
             int width = static_cast<int>(WidthDip * scale);
             int height = static_cast<int>(heightDip * scale) + 2;
             int margin = static_cast<int>(12 * scale);
+            // 화면보다 길면 화면 높이에 맞추고 나머지는 스크롤한다.
+            height = std::min(height, area.Height - margin * 2);
             appWindow.MoveAndResize({
                 area.X + area.Width - width - margin,
                 area.Y + area.Height - height - margin,

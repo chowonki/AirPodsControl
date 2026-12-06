@@ -24,6 +24,12 @@ namespace apc
             popup->ModeRequested = [this](NoiseMode mode) { SetMode(mode); };
             popup->SettingsChanged = [this] { ApplySettings(); };
             popup->MicRequested = [this](MicSide side) { SetMic(side); };
+            popup->ExtraRequested = [this](uint8_t id, SettingChoice choice)
+            {
+                if (!aap.Connected())
+                    return;
+                std::thread([this, id, choice] { aap.SetSetting(id, choice.v1, choice.v2, choice.v3); }).detach();
+            };
             popup->TapRequested = [this](bool left, TapAction action) { SetTap(left, action); };
 
             tray = std::make_unique<Tray>();
@@ -280,6 +286,12 @@ namespace apc
                 view.tapLeft = (*tap)[1];
             }
             view.showTap = tapModel || view.tapLeft.has_value();
+
+            for (auto const& spec : ExtraSettings())
+            {
+                if (auto value = aap.Setting(spec.id))
+                    view.extras.emplace_back(spec.id, MatchChoice(spec, value->data()));
+            }
             return view;
         }
 

@@ -82,7 +82,7 @@ namespace apc
         using SettingValue = std::array<uint8_t, 4>;
         std::optional<SettingValue> Setting(uint8_t id);
         // 설정 하나를 바꾼다. SetNoiseMode처럼 화면 스레드 밖에서 부른다.
-        bool SetSetting(uint8_t id, uint8_t value1, uint8_t value2 = 0);
+        bool SetSetting(uint8_t id, uint8_t value1, uint8_t value2 = 0, uint8_t value3 = 0);
 
     private:
         void Run();

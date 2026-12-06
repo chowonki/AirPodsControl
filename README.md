@@ -14,6 +14,7 @@
 | `Ctrl+Alt+N` 으로 노이즈 모드 순환 | 전역 단축키 | 위와 같음 |
 | 마이크 방향 (자동 / 항상 왼쪽 / 항상 오른쪽) — WinUI 3 판 | AAP 제어 채널 | **MagicAAP 드라이버 필요** |
 | 두 번 탭 동작, 좌우 따로 (1·2세대) — WinUI 3 판, 값 배치는 추정 | AAP 제어 채널 | **MagicAAP 드라이버 필요** |
+| 그 밖의 기기 설정 (대화 인지, 개인 맞춤형 음량, 누르기 속도, 통화 종료 방식 등) — WinUI 3 판 | AAP 제어 채널 | **MagicAAP 드라이버 필요** |
 | AirPods가 연결되면 배터리 창을 잠깐 표시 — WinUI 3 판 | 연결 상태 감시 | 필요 없음 |
 
 트레이 아이콘의 숫자는 양쪽 중 낮은 쪽 배터리입니다. 아이콘을 누르면 상세 창이 뜹니다.
@@ -40,6 +41,22 @@ cd cpp-winui
 ```
 
 결과는 `cpp-winui\build\Release\AirPodsControl.exe` 이고, 런타임이 함께 들어 있는 `build\Release` 폴더 전체가 배포 단위입니다.
+
+그 밖의 기기 설정은 모델마다 다르므로, AirPods가 연결될 때 현재 값을 알려 준 설정만 상세 창에 나타납니다.
+
+### 설치 프로그램
+
+[Inno Setup 6](https://jrsoftware.org/isinfo.php)이 필요합니다(`winget install JRSoftware.InnoSetup`).
+
+```powershell
+cd cpp-winui
+./build.ps1 -Installer
+```
+
+결과는 `cpp-winui\build\installer\AirPodsControl-Setup.exe` 입니다. 관리자 권한 없이 현재 사용자에게만 설치하고, 시작 메뉴 바로 가기와 제거 항목을 만듭니다.
+MagicAAP 드라이버는 들어 있지 않습니다.
+
+앱 아이콘(`cpp-winui/src/app.ico`)은 `python3 cpp-winui/tools/make_icon.py` 로 다시 만들 수 있습니다.
 
 ```
 cpp-winui/src/Core.h          광고 해석, 모델 표, AAP 패킷, 착용 판단 (표준 C++만 사용)

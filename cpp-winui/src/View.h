@@ -24,6 +24,8 @@ namespace apc
         std::optional<uint8_t> micSide, tapLeft, tapRight;
         // 두 번 탭 설정 줄을 보여 줄지(1·2세대)
         bool showTap{};
+        // 기기가 알려 준 그 밖의 설정: (식별자, 현재 선택 번호 또는 -1)
+        std::vector<std::pair<uint8_t, int>> extras;
 
         bool CanControl() const { return controlConnected && support != NoiseSupport::None; }
     };

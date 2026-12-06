@@ -421,9 +421,9 @@ namespace apc
         return std::nullopt;
     }
 
-    bool AapClient::SetSetting(uint8_t id, uint8_t value1, uint8_t value2)
+    bool AapClient::SetSetting(uint8_t id, uint8_t value1, uint8_t value2, uint8_t value3)
     {
-        auto packet = aap::SetSetting(id, value1, value2);
+        auto packet = aap::SetSetting(id, value1, value2, value3);
         bool ok = Send(packet, 1);
         Log(ok ? '>' : '!', packet.data(), packet.size());
         if (!ok)
@@ -431,7 +431,7 @@ namespace apc
 
         {
             std::lock_guard lock(stateMutex);
-            settings[id] = { value1, value2, 0, 0 };
+            settings[id] = { value1, value2, value3, 0 };
         }
         Notify();
         return true;

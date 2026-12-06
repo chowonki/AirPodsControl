@@ -15,6 +15,8 @@ namespace apc
         std::function<void(MicSide)> MicRequested;
         // (왼쪽 유닛인지, 동작)
         std::function<void(bool, TapAction)> TapRequested;
+        // 그 밖의 기기 설정: (식별자, 고른 값)
+        std::function<void(uint8_t, SettingChoice)> ExtraRequested;
 
         // 열려 있으면 닫고, 닫혀 있으면 연다.
         void Toggle();
@@ -85,6 +87,9 @@ namespace apc
         Cell leftCell, rightCell, caseCell;
         std::vector<ModeButton> modeButtons;
         ChoiceRow micRow, tapLeftRow, tapRightRow;
+        // ExtraSettings()와 같은 순서
+        std::vector<ChoiceRow> extraRows;
+        winrt::Microsoft::UI::Xaml::Controls::ScrollViewer scroller{ nullptr };
         TextBlock tapHint{ nullptr };
         CheckBox autoPause{ nullptr }, autoResume{ nullptr }, onlyConnected{ nullptr },
             lowBattery{ nullptr }, hotkey{ nullptr }, showOnConnect{ nullptr }, autoStart{ nullptr };

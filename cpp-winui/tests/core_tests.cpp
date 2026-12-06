@@ -217,10 +217,48 @@ static void TestShownCells()
     CHECK(shown.left && shown.right && shown.pcase);
 }
 
+static void TestExtraSettings()
+{
+    using namespace apc;
+    // 식별자가 겹치지 않아야 하고, 직접 다루는 설정(마이크·두 번 탭·노이즈 모드)과도 겹치면 안 된다.
+    auto const& specs = ExtraSettings();
+    for (size_t i = 0; i < specs.size(); i++)
+    {
+        CHECK(specs[i].id != aap::SubMicSide && specs[i].id != aap::SubDoubleTap && specs[i].id != aap::SubNoiseMode);
+        CHECK(specs[i].choices.size() >= 2);
+        for (size_t j = i + 1; j < specs.size(); j++)
+            CHECK(specs[i].id != specs[j].id);
+    }
+
+    const SettingSpec* awareness = nullptr;
+    const SettingSpec* endCall = nullptr;
+    for (auto const& spec : specs)
+    {
+        if (spec.id == 0x28) awareness = &spec;
+        if (spec.id == 0x24) endCall = &spec;
+    }
+    CHECK(awareness && endCall);
+
+    const uint8_t on[] = { 0x01, 0, 0, 0 }, off[] = { 0x02, 0, 0, 0 }, odd[] = { 0x07, 0, 0, 0 };
+    CHECK(MatchChoice(*awareness, on) == 0);
+    CHECK(MatchChoice(*awareness, off) == 1);
+    CHECK(MatchChoice(*awareness, odd) == -1);
+
+    // 통화 종료는 세 바이트를 모두 비교한다.
+    const uint8_t single[] = { 0x21, 0x22, 0x03, 0 }, twice[] = { 0x21, 0x23, 0x02, 0 }, mixed[] = { 0x21, 0x22, 0x02, 0 };
+    CHECK(MatchChoice(*endCall, single) == 0);
+    CHECK(MatchChoice(*endCall, twice) == 1);
+    CHECK(MatchChoice(*endCall, mixed) == -1);
+
+    const aap::Bytes packet = { 0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x24, 0x21, 0x23, 0x02, 0x00 };
+    CHECK(aap::SetSetting(0x24, 0x21, 0x23, 0x02) == packet);
+}
+
 int main()
 {
     TestSettings();
     TestShownCells();
+    TestExtraSettings();
     ProximityTests();
     ModelTests();
     AapTests();

@@ -100,6 +100,8 @@
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
     <Manifest Include="src\app.manifest" />
+    <ResourceCompile Include="src\app.rc" />
+    <None Include="src\app.ico" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
