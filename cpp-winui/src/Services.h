@@ -97,6 +97,9 @@ namespace apc
         void Notify() { if (Changed) Changed(); }
         // 주고받은 설정 패킷을 %AppData%\AirPodsControl\aap-log.txt 에 남긴다(문제 확인용).
         void Log(char direction, const uint8_t* data, size_t length);
+        void LogText(std::string const& text);
+        // 같은 상태가 되풀이될 때 기록이 넘치지 않게, 마지막으로 남긴 상태를 기억한다.
+        std::string lastOpenNote;
 
         std::atomic<bool> driverInstalled{ false };
         std::atomic<bool> connected{ false };

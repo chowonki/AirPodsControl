@@ -245,13 +245,21 @@ namespace apc
             }
 
             // 드라이버 큐는 한 번에 하나씩만 처리하므로, 읽기를 걸기 전에 초기화 패킷을 모두 보낸다.
-            if (WriteRaw(file, aap::Handshake()))
+            bool hello = WriteRaw(file, aap::Handshake());
+            LogText(hello ? "handshake sent" : "handshake write failed, error " + std::to_string(GetLastError()));
+            if (hello)
             {
                 Sleep(150);
-                WriteRaw(file, aap::EnableFeatures());
-                WriteRaw(file, aap::RequestNotifications());
+                bool features = WriteRaw(file, aap::EnableFeatures());
+                DWORD featuresError = features ? 0 : GetLastError();
+                bool notifications = WriteRaw(file, aap::RequestNotifications());
+                DWORD notificationsError = notifications ? 0 : GetLastError();
+                LogText("features write " + std::string(features ? "ok" : "failed " + std::to_string(featuresError))
+                    + ", notifications write " + (notifications ? "ok" : "failed " + std::to_string(notificationsError)));
                 SetConnected(true);
                 ReadLoop(file);
+                LogText("disconnected");
+                lastOpenNote.clear();
             }
 
             {
@@ -278,14 +286,27 @@ namespace apc
         if (driverInstalled.exchange(installed) != installed)
             Notify();
 
+        std::string note = "driver interfaces " + std::to_string(paths.size());
+        HANDLE opened = INVALID_HANDLE_VALUE;
         for (auto const& path : paths)
         {
             HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                 nullptr, OPEN_EXISTING, 0, nullptr);
             if (file != INVALID_HANDLE_VALUE)
-                return file;
+            {
+                opened = file;
+                note += ", opened";
+                break;
+            }
+            note += ", open error " + std::to_string(GetLastError());
         }
-        return INVALID_HANDLE_VALUE;
+        // 3초마다 다시 시도하므로, 결과가 달라졌을 때만 남긴다.
+        if (note != lastOpenNote)
+        {
+            lastOpenNote = note;
+            LogText(note);
+        }
+        return opened;
     }
 
     // 이 인터페이스는 SetupDi로는 열거되지 않아 레지스트리에서 찾는다.
@@ -342,13 +363,17 @@ namespace apc
                 // 쓰기 쪽에서 읽기를 취소한 것이면 정상이다. 그 밖의 오류는 연결이 끊긴 것.
                 if (error == ERROR_OPERATION_ABORTED)
                     continue;
+                LogText("read failed, error " + std::to_string(error));
                 return;
             }
 
             if (read == 0)
             {
                 if (++emptyReads > 40)
+                {
+                    LogText("read returned no data 40 times");
                     return;
+                }
                 Sleep(50);
                 continue;
             }
@@ -360,6 +385,9 @@ namespace apc
 
     void AapClient::HandleFrame(const uint8_t* data, size_t length)
     {
+        // 설정 알림은 아래에서 따로 남기고, 그 밖의 패킷(배터리 등)은 여기서 남긴다.
+        if (!aap::IsFrame(data, length, aap::CmdSetting))
+            Log('<', data, length);
         if (auto setting = aap::ParseSetting(data, length))
         {
             {
@@ -438,7 +466,12 @@ namespace apc
         return true;
     }
 
-    // 한 줄: 시각, 방향(< 받음, > 보냄, ! 보내기 실패), 바이트(16진수).
+    void AapClient::LogText(std::string const& text)
+    {
+        Log('#', reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    }
+
+    // 한 줄: 시각, 방향(< 받음, > 보냄, ! 보내기 실패, # 상태 설명), 바이트(16진수).
     void AapClient::Log(char direction, const uint8_t* data, size_t length)
     {
         try
@@ -459,7 +492,9 @@ namespace apc
             char line[64]{};
             snprintf(line, sizeof(line), "%02d:%02d:%02d %c", now.wHour, now.wMinute, now.wSecond, direction);
             file << line;
-            for (size_t i = 0; i < length && i < 32; i++)
+            if (direction == '#')
+                file << ' ' << std::string(reinterpret_cast<const char*>(data), length);
+            for (size_t i = 0; direction != '#' && i < length && i < 32; i++)
             {
                 snprintf(line, sizeof(line), " %02X", data[i]);
                 file << line;

@@ -41,7 +41,9 @@ namespace apc
             Border card{ nullptr };
             TextBlock label{ nullptr }, value{ nullptr }, note{ nullptr };
             winrt::Microsoft::UI::Xaml::FrameworkElement art{ nullptr };
-            ProgressBar bar{ nullptr };
+            // 배터리 모양: 잔량만큼 채워지는 막대와 충전 중에 보이는 번개
+            winrt::Microsoft::UI::Xaml::Shapes::Rectangle fill{ nullptr };
+            winrt::Microsoft::UI::Xaml::Shapes::Polygon bolt{ nullptr };
         };
 
         struct ModeButton

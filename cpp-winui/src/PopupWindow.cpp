@@ -86,6 +86,57 @@ namespace apc
             return canvas;
         }
 
+        // ── 배터리 모양 ──
+        constexpr double BatteryWidth = 40, BatteryHeight = 18;
+        constexpr double FillLeft = 2.5, FillTop = 2.5, FillMax = 31, FillHeight = 13;
+        const Color Green{ 0xFF, 0x34, 0xC7, 0x59 };
+        const Color Red{ 0xFF, 0xFF, 0x45, 0x3A };
+
+        // 몸통 테두리와 꼭지를 그리고, 채움 막대와 번개를 만들어 돌려준다.
+        Canvas MakeBattery(Shapes::Rectangle& fill, Shapes::Polygon& bolt)
+        {
+            const Color frame{ 0xB0, 0x8A, 0x8A, 0x8E };
+
+            Canvas canvas;
+            canvas.Width(BatteryWidth);
+            canvas.Height(BatteryHeight);
+            canvas.HorizontalAlignment(HorizontalAlignment::Center);
+            canvas.Margin(Th(0, 5, 0, 5));
+
+            Shapes::Rectangle body;
+            body.Width(36);
+            body.Height(BatteryHeight);
+            body.RadiusX(5);
+            body.RadiusY(5);
+            body.Stroke(SolidColorBrush(frame));
+            body.StrokeThickness(1.5);
+            canvas.Children().Append(body);
+            AddRound(canvas, 37.5, 6, 2.5, 6, 1.2, frame);
+
+            fill = Shapes::Rectangle();
+            fill.Height(FillHeight);
+            fill.Width(0);
+            fill.RadiusX(3);
+            fill.RadiusY(3);
+            fill.Fill(SolidColorBrush(Green));
+            Canvas::SetLeft(fill, FillLeft);
+            Canvas::SetTop(fill, FillTop);
+            canvas.Children().Append(fill);
+
+            // 번개: 채워진 부분과 빈 부분 어디에 걸쳐도 보이게 흰색에 어두운 테두리
+            bolt = Shapes::Polygon();
+            const winrt::Windows::Foundation::Point points[] = {
+                { 20.5f, 1.5f }, { 13.0f, 10.0f }, { 17.3f, 10.0f }, { 15.5f, 16.5f }, { 23.0f, 8.0f }, { 18.7f, 8.0f } };
+            for (auto const& point : points)
+                bolt.Points().Append(point);
+            bolt.Fill(SolidColorBrush(Color{ 0xFF, 0xFF, 0xFF, 0xFF }));
+            bolt.Stroke(SolidColorBrush(Color{ 0xFF, 0x1C, 0x1C, 0x1E }));
+            bolt.StrokeThickness(0.8);
+            bolt.Visibility(Visibility::Collapsed);
+            canvas.Children().Append(bolt);
+            return canvas;
+        }
+
         bool IsChecked(CheckBox const& box)
         {
             auto value = box.IsChecked();
@@ -291,10 +342,7 @@ namespace apc
         cell.label.HorizontalAlignment(HorizontalAlignment::Center);
         cell.value = Text(L"–", 22, 1.0, true);
         cell.value.HorizontalAlignment(HorizontalAlignment::Center);
-        cell.bar = ProgressBar();
-        cell.bar.Minimum(0);
-        cell.bar.Maximum(100);
-        cell.bar.Margin(Th(4, 4, 4, 5));
+        auto battery = MakeBattery(cell.fill, cell.bolt);
         cell.note = Text(L" ", 11, 0.65);
         cell.note.HorizontalAlignment(HorizontalAlignment::Center);
 
@@ -302,7 +350,7 @@ namespace apc
         stack.Children().Append(cell.art);
         stack.Children().Append(cell.label);
         stack.Children().Append(cell.value);
-        stack.Children().Append(cell.bar);
+        stack.Children().Append(battery);
         stack.Children().Append(cell.note);
 
         cell.card = Border();
@@ -619,13 +667,13 @@ namespace apc
         cell.value.Text(PercentText(percent));
         // 값이 없는 칸은 그림을 흐리게 한다.
         cell.art.Opacity(percent ? 1.0 : 0.35);
-        cell.bar.Value(percent.value_or(0));
-
-        // 20% 이하는 빨간색, 그 밖에는 시스템 강조색
-        if (percent && *percent <= 20)
-            cell.bar.Foreground(SolidColorBrush(Color{ 0xFF, 0xFF, 0x45, 0x3A }));
-        else
-            cell.bar.ClearValue(Control::ForegroundProperty());
+        // 잔량만큼 채운다. 1%라도 보이도록 최소 폭을 둔다.
+        double width = percent ? std::max(3.0, FillMax * std::clamp(*percent, 0, 100) / 100.0) : 0.0;
+        cell.fill.Width(width);
+        // 평소와 충전 중에는 초록색, 충전 중이 아닌데 20% 이하면 빨간색
+        bool low = percent && *percent <= 20 && !charging;
+        cell.fill.Fill(SolidColorBrush(low ? Red : Green));
+        cell.bolt.Visibility(charging ? Visibility::Visible : Visibility::Collapsed);
 
         cell.note.Text(charging ? L"⚡ 충전 중" : inEar ? L"착용 중" : L" ");
     }
