@@ -100,6 +100,8 @@ namespace apc
         void LogText(std::string const& text);
         // 같은 상태가 되풀이될 때 기록이 넘치지 않게, 마지막으로 남긴 상태를 기억한다.
         std::string lastOpenNote;
+        // 지금 열려 있는 장치의 모델(장치 경로에서 읽은 것, 모르면 0)
+        uint16_t openedModel{};
 
         std::atomic<bool> driverInstalled{ false };
         std::atomic<bool> connected{ false };

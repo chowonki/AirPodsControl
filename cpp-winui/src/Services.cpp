@@ -245,17 +245,22 @@ namespace apc
             }
 
             // 드라이버 큐는 한 번에 하나씩만 처리하므로, 읽기를 걸기 전에 초기화 패킷을 모두 보낸다.
+            // 순서와 내용은 드라이버를 만든 쪽(MagicPodsCore)을 따른다: 인사 → 알림 요청 두 번 → (지원 모델만) 확장 기능.
+            // 확장 기능 패킷은 적응형을 지원하는 모델에만 보낸다. (예전에는 모든 모델에 알림 요청보다 먼저 보냈는데, 2세대에서 배터리 알림이 오지 않았다. 이것이 원인인지는 미확인.)
             bool hello = WriteRaw(file, aap::Handshake());
             LogText(hello ? "handshake sent" : "handshake write failed, error " + std::to_string(GetLastError()));
             if (hello)
             {
                 Sleep(150);
-                bool features = WriteRaw(file, aap::EnableFeatures());
-                DWORD featuresError = features ? 0 : GetLastError();
-                bool notifications = WriteRaw(file, aap::RequestNotifications());
-                DWORD notificationsError = notifications ? 0 : GetLastError();
-                LogText("features write " + std::string(features ? "ok" : "failed " + std::to_string(featuresError))
-                    + ", notifications write " + (notifications ? "ok" : "failed " + std::to_string(notificationsError)));
+                bool first = WriteRaw(file, aap::RequestNotifications(0xEF));
+                bool second = WriteRaw(file, aap::RequestNotifications(0xFF));
+                bool extended = openedModel != 0 && ResolveModel(openedModel).noise == NoiseSupport::Adaptive;
+                bool features = extended && WriteRaw(file, aap::EnableFeatures());
+                char model[8]{};
+                snprintf(model, sizeof(model), "%04X", openedModel);
+                LogText(std::string("model ") + model
+                    + ", notifications " + (first ? "ok" : "failed") + "/" + (second ? "ok" : "failed")
+                    + ", features " + (!extended ? "skipped" : features ? "ok" : "failed"));
                 SetConnected(true);
                 ReadLoop(file);
                 LogText("disconnected");
@@ -295,6 +300,7 @@ namespace apc
             if (file != INVALID_HANDLE_VALUE)
             {
                 opened = file;
+                openedModel = aap::ModelFromDevicePath(path);
                 note += ", opened";
                 break;
             }
@@ -494,7 +500,9 @@ namespace apc
             file << line;
             if (direction == '#')
                 file << ' ' << std::string(reinterpret_cast<const char*>(data), length);
-            for (size_t i = 0; direction != '#' && i < length && i < 32; i++)
+            if (direction != '#')
+                file << " [" << length << "]";
+            for (size_t i = 0; direction != '#' && i < length && i < 160; i++)
             {
                 snprintf(line, sizeof(line), " %02X", data[i]);
                 file << line;

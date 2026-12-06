@@ -191,9 +191,34 @@ namespace apc
         }
 
         // 배터리·착용·설정 변경 알림을 요청한다.
-        inline Bytes RequestNotifications()
+        // MagicAAP 드라이버를 만든 쪽(MagicPodsCore)은 값 0xEF로 한 번, 0xFF로 한 번 차례로 보낸다.
+        inline Bytes RequestNotifications(uint8_t filter = 0xFF)
         {
-            return { 0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF };
+            return { 0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, filter, 0xFF };
+        }
+
+        // 장치 경로에 들어 있는 제품 ID(…VID&0001004c_PID&200f…)에서 광고의 모델 ID를 얻는다.
+        // 제품 ID 0x200F는 광고에서 바이트 순서가 뒤집힌 0x0F20으로 나온다. 못 찾으면 0.
+        inline uint16_t ModelFromDevicePath(std::wstring const& path)
+        {
+            for (size_t i = 0; i + 8 <= path.size(); i++)
+            {
+                auto lower = [&](size_t k) { wchar_t c = path[i + k]; return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c + 32) : c; };
+                if (lower(0) != L'p' || lower(1) != L'i' || lower(2) != L'd' || path[i + 3] != L'&')
+                    continue;
+
+                unsigned value = 0;
+                for (size_t k = 4; k < 8; k++)
+                {
+                    wchar_t c = lower(k);
+                    unsigned digit = c >= L'0' && c <= L'9' ? c - L'0' : c >= L'a' && c <= L'f' ? c - L'a' + 10 : 16;
+                    if (digit > 15)
+                        return 0;
+                    value = value * 16 + digit;
+                }
+                return static_cast<uint16_t>(((value & 0xFF) << 8) | (value >> 8));
+            }
+            return 0;
         }
 
         inline constexpr uint8_t CmdBattery = 0x04;

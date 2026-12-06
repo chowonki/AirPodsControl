@@ -254,11 +254,28 @@ static void TestExtraSettings()
     CHECK(aap::SetSetting(0x24, 0x21, 0x23, 0x02) == packet);
 }
 
+static void TestDevicePath()
+{
+    using namespace apc;
+    const std::wstring path = L"\\\\?\\BTHENUM#{74ec2172-0bad-4d01-8f77-997b2be0722a}_VID&0001004c_PID&200f#8&230cedbd&0&1C0EC2E05C7D_C00000000#{9eec98bb-3c54-45d4-a843-7900c4635e08}";
+    CHECK(aap::ModelFromDevicePath(path) == 0x0F20);
+    CHECK(aap::ModelFromDevicePath(L"x_vid&0001004c_pid&2014#y") == 0x1420);
+    CHECK(aap::ModelFromDevicePath(L"no product id here") == 0);
+    CHECK(aap::ModelFromDevicePath(L"PID&20") == 0);
+    CHECK(aap::ModelFromDevicePath(L"PID&20zz#") == 0);
+
+    // 알림 요청은 값만 다른 두 가지
+    const aap::Bytes ef = { 0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xEF, 0xFF };
+    CHECK(aap::RequestNotifications(0xEF) == ef);
+    CHECK(aap::RequestNotifications()[8] == 0xFF);
+}
+
 int main()
 {
     TestSettings();
     TestShownCells();
     TestExtraSettings();
+    TestDevicePath();
     ProximityTests();
     ModelTests();
     AapTests();
