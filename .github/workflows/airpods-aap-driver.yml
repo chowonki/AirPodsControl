@@ -26,7 +26,8 @@ jobs:
         shell: pwsh
         run: |
           $tools = Get-ChildItem wdk-samples/packages -Recurse -File -Include stampinf.exe,inf2cat.exe,infverif.exe,signtool.exe,tracewpp.exe | Where-Object { $_.FullName -notmatch '\\arm64\\' } | Select-Object -ExpandProperty DirectoryName -Unique
-          $env:PATH = ($tools -join ';') + ';' + $env:PATH
+          $parents = $tools | ForEach-Object { Split-Path $_ -Parent } | Select-Object -Unique
+          $env:PATH = (($parents + $tools) -join ';') + ';' + $env:PATH
           $root='wdk-samples/bluetooth/bthecho'
           $sys="$root/bthcli/sys"
           Copy-Item driver/aap/device.c,driver/aap/queue.c $sys -Force
@@ -37,7 +38,7 @@ jobs:
           (Get-Content $proj -Raw).Replace('<TargetName>BthEchoSampleCli</TargetName>','<TargetName>AirPodsAAP</TargetName>') | Set-Content $proj
           msbuild "$root/common/lib/bthecho.vcxproj" /p:Platform=x64 /p:Configuration=Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          msbuild $proj /p:Platform=x64 /p:Configuration=Release /p:SignMode=TestSign /v:minimal
+          msbuild $proj /p:Platform=x64 /p:Configuration=Release /p:DriverTargetPlatform=Desktop /p:SignMode=TestSign /v:minimal
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           mkdir dist
           foreach ($ext in 'sys','inf','cat'){
