@@ -25,6 +25,8 @@ jobs:
       - name: Build AAP client transport
         shell: pwsh
         run: |
+          $tools = Get-ChildItem wdk-samples/packages -Recurse -File -Include stampinf.exe,inf2cat.exe,infverif.exe,signtool.exe,tracewpp.exe | Where-Object { $_.FullName -notmatch '\\arm64\\' } | Select-Object -ExpandProperty DirectoryName -Unique
+          $env:PATH = ($tools -join ';') + ';' + $env:PATH
           $root='wdk-samples/bluetooth/bthecho'
           $sys="$root/bthcli/sys"
           Copy-Item driver/aap/device.c,driver/aap/queue.c $sys -Force
