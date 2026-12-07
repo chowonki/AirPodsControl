@@ -1,0 +1,45 @@
+name: Release MagicAAP device popup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-magicaap-popup.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify embedded Windows Forms source and artwork
+        shell: powershell
+        run: |
+          $exe = [IO.File]::ReadAllBytes("$pwd/standalone/AirPods3-MagicAAP.exe")
+          $wide = [Text.Encoding]::Unicode.GetString($exe)
+          $encoded = [regex]::Match($wide, '-EncodedCommand ([A-Za-z0-9+/=]+)').Groups[1].Value
+          $loader = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded))
+          $payload = [regex]::Match($loader, "FromBase64String\('([^']+)'").Groups[1].Value
+          $stream = [IO.MemoryStream]::new([Convert]::FromBase64String($payload))
+          $gzip = [IO.Compression.GZipStream]::new($stream,[IO.Compression.CompressionMode]::Decompress)
+          $ui = [IO.StreamReader]::new($gzip).ReadToEnd()
+          $code = [regex]::Match($ui, "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@").Groups[1].Value
+          Add-Type -TypeDefinition $code -ReferencedAssemblies System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll
+          $card = New-Object BatteryCard
+          $card.ModelNumber = 'A2564'
+          $card.UpdateBattery(4,'82%')
+          $card.UpdateBattery(2,'78%')
+          if ($card.TrayLevel() -ne 78) { throw 'Tray level mismatch' }
+          foreach ($key in 'classic','third','pro','max') {
+            if (!$wide.Contains("MagicAAP_Art_$key")) { throw "Missing artwork $key" }
+          }
+          $card.Dispose()
+      - name: Publish and verify EXE
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=magicaap-popup-1.1.0
+          gh release create "$tag" standalone/AirPods3-MagicAAP.exe --target "$GITHUB_SHA" --title "MagicAAP · 기기 이미지 팝업 1.1.0" --notes "Windows 11 x64용 단일 실행 파일이에요. MagicAAP 드라이버가 필요해요. 트레이 숫자를 누르면 지원 기기의 제품 이미지와 배터리 잔량이 표시돼요." --latest=false
+          mkdir verify-download
+          gh release download "$tag" --pattern AirPods3-MagicAAP.exe --dir verify-download
+          cmp standalone/AirPods3-MagicAAP.exe verify-download/AirPods3-MagicAAP.exe
