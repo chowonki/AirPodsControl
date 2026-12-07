@@ -1,0 +1,1 @@
+Windows 11 x64용 AirPodsAAP 테스트 서명 KMDF 드라이버와 전용 앱이에요. Microsoft bthecho 전송 코드를 바탕으로 Apple AAP 서비스의 PSM 0x1001에 연결해요. MagicAAP와 동시에 같은 서비스에 바인딩할 수 없어요. 승인된 드라이버 테스트 환경에서 사용하세요. 실기기 검증과 Microsoft 프로덕션 서명은 진행되지 않았어요.

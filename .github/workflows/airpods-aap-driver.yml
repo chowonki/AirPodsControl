@@ -1,0 +1,53 @@
+name: AirPods AAP driver preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['driver/aap/**', '.github/workflows/airpods-aap-driver.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/Windows-driver-samples
+          ref: bc620750290b6bd463a8168ade5e54255ab9cac7
+          path: wdk-samples
+          submodules: recursive
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@v2
+      - name: Restore pinned WDK
+        working-directory: wdk-samples
+        run: nuget restore packages.config -PackagesDirectory packages
+      - name: Build AAP client transport
+        shell: pwsh
+        run: |
+          $root='wdk-samples/bluetooth/bthecho'
+          $sys="$root/bthcli/sys"
+          Copy-Item driver/aap/device.c,driver/aap/queue.c $sys -Force
+          Copy-Item driver/aap/public.h "$root/common/inc/public.h" -Force
+          Remove-Item "$sys/BthEchoSampleCli.inx"
+          Copy-Item driver/aap/AirPodsAAP.inx $sys
+          $proj="$sys/BthEchoSampleCli.vcxproj"
+          (Get-Content $proj -Raw).Replace('<TargetName>BthEchoSampleCli</TargetName>','<TargetName>AirPodsAAP</TargetName>') | Set-Content $proj
+          msbuild "$root/bthecho.sln" /t:BthEchoSampleCli /p:Platform=x64 /p:Configuration=Release /p:SignMode=TestSign /v:minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          mkdir dist
+          foreach ($ext in 'sys','inf','cat'){
+            $f=Get-ChildItem wdk-samples -Recurse -File -Filter "AirPodsAAP.$ext" | Select-Object -First 1
+            if (!$f) { throw "Missing AirPodsAAP.$ext" }
+            Copy-Item $f.FullName dist
+          }
+          $cat=Get-AuthenticodeSignature dist/AirPodsAAP.cat
+          if (!$cat.SignerCertificate) { throw 'Missing test signature' }
+          [IO.File]::WriteAllBytes("$pwd/dist/AirPodsAAP-test.cer",$cat.SignerCertificate.Export('Cert'))
+          Copy-Item driver/aap/README.md,driver/aap/AirPodsControl-AAP.exe dist
+          Compress-Archive dist/* AirPodsControl-AAP-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirPodsControl-AAP-x64
+          path: AirPodsControl-AAP-x64.zip
+          if-no-files-found: error
