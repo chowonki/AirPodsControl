@@ -33,7 +33,9 @@ jobs:
           Copy-Item driver/aap/AirPodsAAP.inx $sys
           $proj="$sys/BthEchoSampleCli.vcxproj"
           (Get-Content $proj -Raw).Replace('<TargetName>BthEchoSampleCli</TargetName>','<TargetName>AirPodsAAP</TargetName>') | Set-Content $proj
-          msbuild "$root/bthecho.sln" /t:BthEchoSampleCli /p:Platform=x64 /p:Configuration=Release /p:SignMode=TestSign /v:minimal
+          msbuild "$root/common/lib/bthecho.vcxproj" /p:Platform=x64 /p:Configuration=Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          msbuild $proj /p:Platform=x64 /p:Configuration=Release /p:SignMode=TestSign /v:minimal
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           mkdir dist
           foreach ($ext in 'sys','inf','cat'){
